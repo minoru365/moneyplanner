@@ -90,3 +90,23 @@ test('Metro bundles disk PNG assets and density variants without path decoding e
     fs.rmdirSync(directory);
   }
 });
+
+test('Tar override supports CommonJS archive creation and extraction', async () => {
+  const fs = require('node:fs');
+  const os = require('node:os');
+  const tar = fromPackage('firebase-tools')('tar');
+  const workDir = fs.mkdtempSync(path.join(os.tmpdir(), 'tar-compat-'));
+  const srcDir = path.join(workDir, 'src');
+  const outDir = path.join(workDir, 'out');
+  const archive = path.join(workDir, 'fixture.tgz');
+  fs.mkdirSync(srcDir);
+  fs.mkdirSync(outDir);
+  fs.writeFileSync(path.join(srcDir, 'hello.txt'), 'ok', 'utf8');
+  try {
+    await tar.c({ gzip: true, file: archive, cwd: srcDir }, ['hello.txt']);
+    await tar.x({ file: archive, cwd: outDir });
+    assert.equal(fs.readFileSync(path.join(outDir, 'hello.txt'), 'utf8'), 'ok');
+  } finally {
+    fs.rmSync(workDir, { recursive: true, force: true });
+  }
+});

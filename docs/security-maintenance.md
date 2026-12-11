@@ -95,3 +95,25 @@ Local validation: official installed EAS schema/accessor resolved all three
 profiles to22.23.4 on both platforms. YAML parsed, exact baseline comparison
 allowed only the3 EAS node fields and Pages Node selection, and Pages validation
 passed. No dependency install or application code change was needed.
+
+## Dependency security maintenance — 2026-12-11
+
+Updated transitive dependencies within compatible SemVer ranges and added a
+single override (`tar: 8.1.7`, Node >=22 compatible, matching our pinned
+Node 22.23.4 build runtime) without changing Expo SDK 54.0.38, React Native
+0.81.5, RNFirebase 24.0.0, or the Metro 0.83.8 family:
+
+- `cross-spawn`: `7.0.6` -> `7.1.2` (resolves critical/high Windows command/argument injection)
+- `websocket-driver`: `0.7.5` -> `0.8.3` (resolves critical/high WebSocket DoS/corruption)
+- `node-forge`: `1.4.0` -> `1.4.4` (resolves high RSA verifier advisory previously unpatched)
+- `ws`: `6.2.6` -> `6.2.8`, `7.5.13` -> `7.5.15`, `8.22.0` -> `8.23.2` (resolves high pong DoS)
+- `tar`: `7.5.22` -> `8.1.7` via `overrides` (resolves high archive DoS in CLI/build tooling)
+- `firebase-tools`: `15.34.1` -> `15.39.0`, `hono`: `4.13.13` -> `4.13.24`, `@hono/node-server`: `1.19.17` -> `2.1.11`, `terser`: `5.47.1` -> `5.51.4`
+
+`npm audit` decreased from **42 (2 critical, 6 high, 34 moderate)** to **34 (0 critical, 4 high, 30 moderate)**.
+All remaining 34 transitive counts come from 3 root packages that require SemVer-major framework upgrades (not forced here):
+
+- `decode-uri-component` (high, 4 transitive): requires `expo-router` 58 / Expo SDK upgrade (residual risk previously documented above).
+- `glob` & `minimatch` (moderate, 30 transitive): dev/build tooling paths requiring `react-native` 0.89 major upgrade; not bundled into the iOS runtime.
+
+Validation: 9/9 dependency compatibility tests (including new CommonJS `tar.c`/`tar.x` regression test), 375 unit tests (45 emulator-only skipped), TypeScript check, and full local iOS bundle export passed.
