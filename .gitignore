@@ -66,3 +66,6 @@ docs/superpowers/
 
 # Task Board拡張機能のローカルデータ（tasks.json / history.json）
 .copilot/todo-board/
+
+# Orbit・個人運用の写し（公開リポジトリへ含めない）
+.ai/

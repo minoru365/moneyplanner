@@ -15,6 +15,7 @@ import HistorySearchPanel, {
 import ProgressOverlay, {
     type ProgressOverlayProgress,
 } from "@/components/ProgressOverlay";
+import StartupStatusView from "@/components/StartupStatusView";
 import { useAppTheme } from "@/hooks/useAppTheme";
 import {
     filterHistoryTransactions,
@@ -55,6 +56,9 @@ export default function DevUiPreviewScreen() {
     useState<ProgressOverlayProgress | null>(null);
   const [demoIndeterminateVisible, setDemoIndeterminateVisible] =
     useState(false);
+  const [startupPreviewPhase, setStartupPreviewPhase] = useState<
+    "loading_server" | "retrying" | "error" | null
+  >(null);
 
   const startProgressDemo = () => {
     const total = 4500;
@@ -175,6 +179,28 @@ export default function DevUiPreviewScreen() {
     return null;
   }
 
+  if (startupPreviewPhase) {
+    return (
+      <View style={[styles.container, { backgroundColor: colors.background }]}>
+        <StartupStatusView
+          phase={startupPreviewPhase}
+          onRetry={() => setStartupPreviewPhase("loading_server")}
+        />
+        <TouchableOpacity
+          onPress={() => setStartupPreviewPhase(null)}
+          style={[
+            styles.closeStartupPreviewButton,
+            { backgroundColor: colors.card, borderColor: colors.border },
+          ]}
+        >
+          <Text style={[styles.backText, { color: colors.tint }]}>
+            プレビューを閉じる
+          </Text>
+        </TouchableOpacity>
+      </View>
+    );
+  }
+
   return (
     <View style={[styles.container, { backgroundColor: colors.background }]}>
       <View
@@ -204,6 +230,30 @@ export default function DevUiPreviewScreen() {
       </View>
 
       <ScrollView contentContainerStyle={styles.content}>
+        <Text style={[styles.resultTitle, { color: colors.subText }]}>
+          起動画面（キャッシュなし・エラー）
+        </Text>
+        <View style={styles.demoButtonRow}>
+          <TouchableOpacity
+            style={[styles.demoButton, { backgroundColor: colors.tint }]}
+            onPress={() => setStartupPreviewPhase("loading_server")}
+          >
+            <Text style={styles.demoButtonText}>確認中</Text>
+          </TouchableOpacity>
+          <TouchableOpacity
+            style={[styles.demoButton, { backgroundColor: colors.tint }]}
+            onPress={() => setStartupPreviewPhase("retrying")}
+          >
+            <Text style={styles.demoButtonText}>再試行中</Text>
+          </TouchableOpacity>
+          <TouchableOpacity
+            style={[styles.demoButton, { backgroundColor: colors.tint }]}
+            onPress={() => setStartupPreviewPhase("error")}
+          >
+            <Text style={styles.demoButtonText}>エラー</Text>
+          </TouchableOpacity>
+        </View>
+
         <Text style={[styles.resultTitle, { color: colors.subText }]}>
           進捗オーバーレイ
         </Text>
@@ -312,6 +362,15 @@ const styles = StyleSheet.create({
     color: "#FFFFFF",
     fontSize: 14,
     fontWeight: "700",
+  },
+  closeStartupPreviewButton: {
+    position: "absolute",
+    bottom: 36,
+    alignSelf: "center",
+    borderRadius: 999,
+    borderWidth: 1,
+    paddingHorizontal: 18,
+    paddingVertical: 10,
   },
   resultTitle: {
     marginHorizontal: 12,

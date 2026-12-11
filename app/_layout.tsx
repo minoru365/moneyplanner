@@ -6,18 +6,23 @@ import {
 import { Stack, router, useSegments, type Href } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import { useEffect, useRef, useState } from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { StyleSheet, View } from "react-native";
 import "react-native-reanimated";
 
+import StartupStatusView from "@/components/StartupStatusView";
 import { AppThemeProvider, useAppTheme } from "@/hooks/useAppTheme";
 import { clearStoreSourceCache } from "@/hooks/useCachedStoreOptions";
 import { HistoryDisplayPreferenceProvider } from "@/hooks/useHistoryDisplayPreference";
 import { initAppCheck } from "@/lib/appCheck";
 import { waitForAppCheckReadiness } from "@/lib/appCheckReadiness";
 import { useAuth } from "@/lib/auth";
-import { clearHouseholdCache, initFirestore } from "@/lib/firestore";
-import { getHouseholdId } from "@/lib/household";
-import { retryHouseholdResolution } from "@/lib/householdStartupResolution";
+import {
+  clearHouseholdCache,
+  initFirestore,
+  setCachedHouseholdId,
+} from "@/lib/firestore";
+import { getCachedHouseholdId, getHouseholdId } from "@/lib/household";
+import { runHouseholdStartupFlow, type StartupPhase } from "@/lib/startupFlow";
 
 export default function RootLayout() {
   return (
@@ -39,7 +44,7 @@ function RootLayoutContent() {
     string | null | undefined
   >(undefined);
   const [startupRetryEpoch, setStartupRetryEpoch] = useState(0);
-  const [startupError, setStartupError] = useState(false);
+  const [startupPhase, setStartupPhase] = useState<StartupPhase>("booting");
   const segments = useSegments();
   const initializedHouseholdRef = useRef<{
     userId: string;
@@ -94,7 +99,7 @@ function RootLayoutContent() {
     if (!userId) {
       setResolvedUserId(null);
       setResolvedHouseholdId(undefined);
-      setStartupError(false);
+      setStartupPhase("booting");
       clearHouseholdCache();
       clearStoreSourceCache();
       initializedHouseholdRef.current = null;
@@ -109,12 +114,14 @@ function RootLayoutContent() {
 
     setResolvedUserId(null);
     setResolvedHouseholdId(undefined);
-    setStartupError(false);
     const currentUserId = userId;
     if (deferredRetryUserIdRef.current !== currentUserId) {
       deferredRetryCountRef.current = 0;
       deferredRetryUserIdRef.current = currentUserId;
     }
+    setStartupPhase(
+      deferredRetryCountRef.current > 0 ? "retrying" : "booting",
+    );
 
     const waitBrieflyBeforeRetry = () =>
       new Promise<void>((resolve) => {
@@ -126,53 +133,63 @@ function RootLayoutContent() {
       });
 
     const resolveStartup = async () => {
-      try {
-        // ログイン済み → 世帯チェック。読み取り例外は未所属へ変換しない。
-        const householdId = await retryHouseholdResolution(
-          getHouseholdId,
-          3,
-          waitBrieflyBeforeRetry,
-        );
-        if (!isCurrent()) return;
-
-        if (!householdId) {
+      const outcome = await runHouseholdStartupFlow({
+        readCachedHouseholdId: getCachedHouseholdId,
+        readServerHouseholdId: getHouseholdId,
+        onSeedHouseholdCache: setCachedHouseholdId,
+        onClearHouseholdCache: () => {
           clearHouseholdCache();
+          clearStoreSourceCache();
           initializedHouseholdRef.current = null;
-          deferredRetryCountRef.current = 0;
-          setResolvedHouseholdId(null);
-          setResolvedUserId(currentUserId);
-          return;
-        }
-
-        const initialized = initializedHouseholdRef.current;
-        if (
-          initialized?.userId !== currentUserId ||
-          initialized.householdId !== householdId
-        ) {
-          await initFirestore();
+        },
+        ensureHouseholdInitialized: async (householdId) => {
+          const initialized = initializedHouseholdRef.current;
+          if (
+            initialized?.userId !== currentUserId ||
+            initialized.householdId !== householdId
+          ) {
+            await initFirestore(householdId);
+            if (!isCurrent()) return;
+            initializedHouseholdRef.current = {
+              userId: currentUserId,
+              householdId,
+            };
+          }
+        },
+        isCurrent,
+        onPhaseChange: (phase) => {
+          if (isCurrent()) setStartupPhase(phase);
+        },
+        onResolved: (householdId) => {
           if (!isCurrent()) return;
-          initializedHouseholdRef.current = {
-            userId: currentUserId,
-            householdId,
-          };
-        }
+          deferredRetryCountRef.current = 0;
+          setResolvedHouseholdId(householdId);
+          setResolvedUserId(currentUserId);
+        },
+        waitBrieflyBeforeRetry,
+        maxShortAttempts: 3,
+        isDeferredRetry: deferredRetryCountRef.current > 0,
+        onBackgroundError: () => {
+          if (__DEV__) {
+            console.warn(
+              "Background household revalidation failed; keeping cached state",
+            );
+          }
+        },
+      });
 
-        deferredRetryCountRef.current = 0;
-        setResolvedHouseholdId(householdId);
-        setResolvedUserId(currentUserId);
-      } catch {
-        if (!isCurrent()) return;
+      if (!isCurrent() || outcome.status !== "failed") return;
 
-        console.warn("Household startup resolution failed; retrying safely");
-        // 失敗を /household に変換しない。有限回の遅延再試行中も Root を保留する。
-        if (deferredRetryCountRef.current < 3) {
-          deferredRetryCountRef.current += 1;
-          deferredRetryTimer = setTimeout(() => {
-            if (isCurrent()) setStartupRetryEpoch((value) => value + 1);
-          }, 2000);
-        } else {
-          setStartupError(true);
-        }
+      console.warn("Household startup resolution failed; retrying safely");
+      // 失敗を /household に変換しない。有限回の遅延再試行中も Root を保留する。
+      if (deferredRetryCountRef.current < 3) {
+        deferredRetryCountRef.current += 1;
+        setStartupPhase("retrying");
+        deferredRetryTimer = setTimeout(() => {
+          if (isCurrent()) setStartupRetryEpoch((value) => value + 1);
+        }, 2000);
+      } else {
+        setStartupPhase("error");
       }
     };
 
@@ -211,36 +228,38 @@ function RootLayoutContent() {
 
   const retryStartupResolution = () => {
     deferredRetryCountRef.current = 0;
-    setStartupError(false);
+    setStartupPhase("loading_server");
     setStartupRetryEpoch((value) => value + 1);
   };
 
   if (authLoading || !appCheckReady) {
-    return null;
+    return (
+      <View
+        style={[styles.bootContainer, { backgroundColor: colors.background }]}
+      />
+    );
   }
 
-  if (startupError && user) {
+  if (
+    user &&
+    (startupPhase === "loading_server" ||
+      startupPhase === "retrying" ||
+      startupPhase === "error")
+  ) {
     return (
-      <View style={styles.errorContainer}>
-        <Text style={[styles.errorTitle, { color: colors.text }]}>
-          世帯情報を確認できません
-        </Text>
-        <Text style={[styles.errorMessage, { color: colors.text }]}>
-          通信状況を確認して、もう一度お試しください。
-        </Text>
-        <Pressable
-          accessibilityRole="button"
-          onPress={retryStartupResolution}
-          style={[styles.retryButton, { backgroundColor: colors.tint }]}
-        >
-          <Text style={styles.retryButtonText}>再試行</Text>
-        </Pressable>
-      </View>
+      <StartupStatusView
+        phase={startupPhase}
+        onRetry={retryStartupResolution}
+      />
     );
   }
 
   if (!!user && resolvedUserId !== user.uid) {
-    return null;
+    return (
+      <View
+        style={[styles.bootContainer, { backgroundColor: colors.background }]}
+      />
+    );
   }
 
   return (
@@ -258,29 +277,7 @@ function RootLayoutContent() {
 }
 
 const styles = StyleSheet.create({
-  errorContainer: {
-    alignItems: "center",
+  bootContainer: {
     flex: 1,
-    justifyContent: "center",
-    padding: 24,
-  },
-  errorTitle: {
-    fontSize: 18,
-    fontWeight: "600",
-    marginBottom: 8,
-  },
-  errorMessage: {
-    fontSize: 14,
-    marginBottom: 20,
-    textAlign: "center",
-  },
-  retryButton: {
-    borderRadius: 8,
-    paddingHorizontal: 20,
-    paddingVertical: 12,
-  },
-  retryButtonText: {
-    color: "#fff",
-    fontWeight: "600",
   },
 });

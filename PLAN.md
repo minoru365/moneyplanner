@@ -8,7 +8,7 @@
 
 ## アプリ概要
 
-世帯単位で使うiPhone家計簿アプリ。シンプル・使いやすさ重視。将来的にApp Store配布予定。
+世帯単位で使うiPhone家計簿アプリ。シンプル・使いやすさ重視。App Storeで配信中。
 
 ## 確定仕様
 
@@ -56,6 +56,14 @@
 ---
 
 ## 開発フェーズ
+
+### 2026-12-11 起動時の世帯確認キャッシュ先出し・キャッシュ無し案内UI・Web UIプレビュー
+
+- [x] `getHouseholdId()` の起動時二重実行を解消し、`initFirestore(householdId)` のキャッシュ先見と `useHouseholdId()` の同期初期化を実装
+- [x] 起動時の世帯確認をキャッシュ先出し＋バックグラウンドサーバー再検証へ変更（`lib/startupFlow.ts`・ユニットテスト10件・独立監査PASS）
+- [x] キャッシュ無し通信中・再試行中・エラー時に電波/機内モード確認を案内する `components/StartupStatusView.tsx` を追加
+- [x] UI見た目確認専用の Web プレビュー（`metro.config.js` の `platform === "web"` 限定モックと `scripts/ui-preview-web/capture.mjs`）を整備し、ライト/ダーク6画面を目視確認
+- [ ] iPhone実機（dev-client / TestFlight）でオンライン再起動・機内モード（キャッシュあり）・キャッシュ無し起動・他端末解除検知を確認する。詳細は [起動時の世帯確認キャッシュ先出しとキャッシュ無し案内UI](docs/decisions/startup-cache-first-household.md) を参照。
 
 ### 2026-10-24 起動待機の削減
 

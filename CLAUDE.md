@@ -6,7 +6,7 @@
 
 - React Nativeアプリのため、previewサーバーを自動起動しない。ユーザーが自分のターミナルで `npx expo start` を実行する。
 - コードを編集しても `preview_start` を呼ばない。実動作確認はTestFlightまたはexpo-dev-clientビルドで行う。
-- React Native Firebaseのネイティブモジュールを使うため、Web/Expo GoでFirebase/Auth/App Checkの実動作確認をしない。
+- React Native Firebaseのネイティブモジュールを使うため、Web/Expo GoでFirebase/Auth/App Checkの実動作確認をしない。なお、ネイティブ境界をモックに差し替えたWebプレビュー（`metro.config.js` の `platform === "web"` 限定モックと `scripts/ui-preview-web/capture.mjs`）は、UIの見た目・レイアウト確認専用に限り使用してよい。
 - Cloud Firestoreを正とする。`lib/database.ts`、`expo-sqlite`、SQLite APIを新規追加しない。
 - 世帯（household）単位のデータ分離、Apple Sign-In + Firebase Auth、Firestore Security Rulesを壊さない。
 - `git push` はユーザーが明示的に指示したときだけ行う。
@@ -38,34 +38,5 @@
 ## AI指示ファイルの同期
 
 - [CLAUDE.md](CLAUDE.md) と [.github/copilot-instructions.md](.github/copilot-instructions.md) は同格の正典とする。両AIに共通する規則は、同一タスク内で両ファイルへ同じ内容で同期する。
-- 両AIに共通する内容（技術スタック、DB規則、Git規則、ファイル構成、検証方針など）を変更するときは [.github/copilot-instructions.md](.github/copilot-instructions.md) も同時に更新する。
 - Claude Code固有の内容（preview禁止、Claude向け運用制約など）はこのファイルだけに置く。
-
-## ユーザーが実機確認する手順
-
-```powershell
-cd <リポジトリを置いたフォルダ>\moneyplanner
-npx expo start
-```
-
-iPhoneのdev-clientビルドで開く。iPhone側の接続操作、リロード方法、取引の読み書きに触る変更の定型確認項目は [docs/development-setup.md](docs/development-setup.md#dev-clientでの動作確認) を参照する。TestFlight検証中のビルド情報は [PLAN.md](PLAN.md) を参照する。
-
-## 主要ファイル
-
-```text
-lib/
-  firestore.ts     # Firestore CRUD
-  auth.ts          # 認証ロジック
-  household.ts     # 世帯管理
-  csvExport.ts     # CSV生成・共有（expo-file-system/legacy）
-  csvImport.ts     # CSV取り込み（検証: csvImportParse.ts / マスタ解決: csvImportResolve.ts）
-  csvImportIap.ts  # CSVインポートIAP購入/復元（expo-iap。ゲート判定: csvImportPurchaseGate.ts）
-app/
-  auth.tsx         # ログイン画面
-  household.tsx    # 世帯作成/参加画面
-app/(tabs)/
-  index.tsx        # 記録タブ
-  history.tsx      # 履歴タブ
-  summary.tsx      # 集計タブ
-  settings.tsx     # 設定タブ
-```
+- 主要ファイル構成は [ARCHITECTURE.md](ARCHITECTURE.md)、実機確認手順（`npx expo start` ほか）は [docs/development-setup.md](docs/development-setup.md#dev-clientでの動作確認) を参照する。

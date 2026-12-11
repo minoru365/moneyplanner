@@ -7,6 +7,7 @@ import {
     getDocFromCache,
     getDocFromServer,
     getDocs,
+    getDocsFromCache,
     getFirestore,
     increment,
     limit,
@@ -41,6 +42,7 @@ import {
 import { bumpLocalWriteEpoch } from "./localWriteEpoch";
 import { type DataVersion } from "./readFreshness";
 import { buildStoreOptionsForCategory, findStoreByName } from "./storeOptions";
+import { shouldSkipFirestoreSeedFromCache } from "./startupFlow";
 import { excludeDeletedTransactionDocs } from "./transactionSoftDelete";
 import {
     buildBudgetStatusesFromData,
@@ -241,6 +243,16 @@ export function resolveHouseholdIdOnce(): Promise<string | null> {
       });
   }
   return _householdIdResolution;
+}
+
+export function getCachedHouseholdIdSync(): string | null {
+  return _cachedHouseholdId;
+}
+
+export function setCachedHouseholdId(householdId: string): void {
+  if (householdId.length > 0) {
+    _cachedHouseholdId = householdId;
+  }
 }
 
 export function clearHouseholdCache() {
@@ -741,12 +753,23 @@ const DEFAULT_CATEGORIES: {
  * デフォルトカテゴリ・内訳・口座を初期投入する（冪等）。
  * 世帯作成後または世帯参加後にレイアウトから呼ぶ。
  */
-export async function initFirestore(): Promise<void> {
-  const hDoc = await householdDoc();
+export async function initFirestore(householdId?: string): Promise<void> {
+  if (householdId) {
+    setCachedHouseholdId(householdId);
+  }
+  const hDoc = householdId
+    ? doc(getFirestore(), "households", householdId)
+    : await householdDoc();
 
-  const categoriesSnap = await getDocs(
-    query(collection(hDoc, "categories"), limit(1)),
-  );
+  const categoriesQuery = query(collection(hDoc, "categories"), limit(1));
+  try {
+    const cachedSnap = await getDocsFromCache(categoriesQuery);
+    if (shouldSkipFirestoreSeedFromCache(cachedSnap.size)) return;
+  } catch {
+    // キャッシュ未生成・読み取り失敗時はサーバー確認へフォールバック
+  }
+
+  const categoriesSnap = await getDocs(categoriesQuery);
   if (!categoriesSnap.empty) return;
 
   const batch = writeBatch(getFirestore());

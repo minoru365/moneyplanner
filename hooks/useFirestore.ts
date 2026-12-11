@@ -1,4 +1,5 @@
 import {
+    getCachedHouseholdIdSync,
     resolveHouseholdIdOnce,
     type FirestoreDocRef,
     type FirestoreQuery,
@@ -19,7 +20,9 @@ import { useEffect, useRef, useState } from "react";
  * 開始できなかった。
  */
 export function useHouseholdId(): string | null {
-  const [householdId, setHouseholdId] = useState<string | null>(null);
+  const [householdId, setHouseholdId] = useState<string | null>(() =>
+    getCachedHouseholdIdSync(),
+  );
 
   useEffect(() => {
     let cancelled = false;

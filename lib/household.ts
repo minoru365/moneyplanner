@@ -4,6 +4,7 @@ import {
     deleteField,
     doc,
     getDoc,
+    getDocFromCache,
     getDocFromServer,
     getDocs,
     getFirestore,
@@ -585,6 +586,52 @@ export async function rejectJoinRequest(
     },
     { merge: true },
   );
+}
+
+/**
+ * ローカルキャッシュのみから現在のユーザーの世帯IDを取得する（ネットワークを触らない）。
+ * キャッシュに有効な所属情報が揃っていない場合は null を返す（未所属とは断定しない）。
+ */
+export async function getCachedHouseholdId(): Promise<string | null> {
+  const user = getCurrentUser();
+  if (!user) return null;
+
+  try {
+    const firestore = getFirestore();
+    const userRef = doc(firestore, "users", user.uid);
+    const userSnap = await getDocFromCache(userRef);
+    const userData = getSnapshotDataOrNull(userSnap);
+    const householdId = userData?.householdId;
+    if (typeof householdId !== "string" || householdId.length === 0) {
+      return null;
+    }
+
+    const memberRef = doc(
+      firestore,
+      "households",
+      householdId,
+      "members",
+      user.uid,
+    );
+    const memberDoc = await getDocFromCache(memberRef);
+    const memberData = getSnapshotDataOrNull(memberDoc);
+
+    const resolution = resolveHouseholdMembership({
+      user: {
+        exists: !!userData,
+        householdId,
+        fromCache: true,
+      },
+      member: {
+        exists: !!memberData,
+        active: isActiveHouseholdMember(memberData),
+        fromCache: true,
+      },
+    });
+    return resolution.kind === "member" ? resolution.householdId : null;
+  } catch {
+    return null;
+  }
 }
 
 /**

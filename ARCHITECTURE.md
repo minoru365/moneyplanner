@@ -313,14 +313,30 @@ sequenceDiagram
     alt 未ログイン
         Layout-->>OS: /auth へ遷移
     else ログイン済み
-        Layout->>Household: getHouseholdId()
-        Household->>Firestore: users/{uid} と members/{uid} を確認
-        alt 世帯未所属/解除済み
-            Layout-->>OS: /household へ遷移
-        else 有効な世帯メンバー
-            Layout->>DB: initFirestore()
-            DB->>Firestore: デフォルトカテゴリ・内訳・口座を冪等作成
-            Layout-->>OS: /(tabs) へ遷移
+        Layout->>Household: getCachedHouseholdId()（ローカルキャッシュのみ）
+        alt キャッシュに有効な世帯メンバーあり
+            Layout->>DB: initFirestore(householdId)（カテゴリもキャッシュ先見）
+            Layout-->>OS: /(tabs) を即時描画
+            par バックグラウンド再検証
+                Layout->>Household: getHouseholdId()（サーバー確認）
+                Household->>Firestore: users/{uid} と members/{uid} を確認
+                opt サーバー確定で解除済み（null）
+                    Layout-->>OS: キャッシュ破棄して /household へ遷移
+                end
+            end
+        else キャッシュなし（初回・キャッシュ欠損）
+            Layout-->>OS: StartupStatusView（確認中・電波案内）を表示
+            Layout->>Household: getHouseholdId()（再試行あり）
+            Household->>Firestore: users/{uid} と members/{uid} を確認
+            alt 世帯未所属/解除済み
+                Layout-->>OS: /household へ遷移
+            else 有効な世帯メンバー
+                Layout->>DB: initFirestore(householdId)
+                DB->>Firestore: 未投入ならデフォルトカテゴリ・内訳・口座を冪等作成
+                Layout-->>OS: /(tabs) へ遷移
+            else 通信失敗（再試行上限到達）
+                Layout-->>OS: StartupStatusView（エラー・再試行ボタン）を表示
+            end
         end
     end
 ```
