@@ -106,6 +106,17 @@ test('Tar override supports CommonJS archive creation and extraction', async () 
     await tar.c({ gzip: true, file: archive, cwd: srcDir }, ['hello.txt']);
     await tar.x({ file: archive, cwd: outDir });
     assert.equal(fs.readFileSync(path.join(outDir, 'hello.txt'), 'utf8'), 'ok');
+
+    const expoCliRequire = createRequire(fromPackage('expo').resolve('@expo/cli/package.json'));
+    const expoTar = expoCliRequire('tar');
+    const streamOutDir = path.join(workDir, 'stream-out');
+    fs.mkdirSync(streamOutDir);
+    const { pipeline } = require('node:stream/promises');
+    await pipeline(
+      fs.createReadStream(archive),
+      expoTar.extract({ cwd: streamOutDir })
+    );
+    assert.equal(fs.readFileSync(path.join(streamOutDir, 'hello.txt'), 'utf8'), 'ok');
   } finally {
     fs.rmSync(workDir, { recursive: true, force: true });
   }
