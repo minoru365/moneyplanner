@@ -6,6 +6,10 @@
 
 作業完了時は、変更内容に応じて [開発者向けドキュメント](docs/development.md) と、関連する設計・運用ドキュメントの更新要否を確認する。
 
+## Apple Watch（開発中）
+
+[Watch単体での支出記録と後同期](docs/watch.md) はApp Store版には未同梱。TestFlight（`watchflight` プロファイル）で実機検証中。手入力・店舗の新規入力・要確認の選び直し・Apple Intelligence推測の実機確認と、プライバシー・残高の人間レビューが未完了。
+
 ## アプリ概要
 
 世帯単位で使うiPhone家計簿アプリ。シンプル・使いやすさ重視。App Storeで配信中。

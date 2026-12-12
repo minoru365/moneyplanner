@@ -8,11 +8,13 @@ import {
     getDocFromServer,
     getDocs,
     getDocsFromCache,
+    getDocsFromServer,
     getFirestore,
     increment,
     limit,
     orderBy,
     query,
+    runTransaction,
     serverTimestamp,
     setDoc,
     Timestamp,
@@ -40,8 +42,11 @@ import {
     buildTransactionMasterRelinkPatch,
 } from "./masterRelink";
 import { bumpLocalWriteEpoch } from "./localWriteEpoch";
+import {
+  buildWatchMasters, syncWatchQueue, validateWatchWrite, WatchReviewError, type WatchReviewReason,
+} from "./watchSession";
 import { type DataVersion } from "./readFreshness";
-import { buildStoreOptionsForCategory, findStoreByName } from "./storeOptions";
+import { buildStoreOptionsForCategory, findStoreByName, normalizeStoreName } from "./storeOptions";
 import { shouldSkipFirestoreSeedFromCache } from "./startupFlow";
 import { excludeDeletedTransactionDocs } from "./transactionSoftDelete";
 import {
@@ -1368,6 +1373,148 @@ export async function addTransaction(
 
   await batch.commit();
   return txRef.id;
+}
+
+function watchMembershipKey(value: unknown): string | null {
+  if (!value || typeof value !== "object") return null;
+  const { seconds, nanoseconds } = value as Timestamp;
+  return Number.isSafeInteger(seconds) && Number.isSafeInteger(nanoseconds)
+    ? String(seconds) + "." + String(nanoseconds) : null;
+}
+
+// A Watch entry keeps its UUID across disconnections and process restarts.
+export function watchExpenseSession(uid: string, householdId: string, live: () => boolean,
+  digest: (value: string) => Promise<string>) {
+  const db = getFirestore();
+  const home = doc(db, "households", householdId);
+  const account = doc(collection(home, "accounts"), DEFAULT_ACCOUNT_ID);
+  const categories = collection(home, "categories");
+  const breakdowns = collection(home, "breakdowns");
+  const stores = collection(home, "stores");
+  const records = collection(home, "transactions");
+  const active = () => live() && getCurrentUser()?.uid === uid && _cachedHouseholdId === householdId;
+  const member = doc(collection(home, "members"), uid);
+  return async (message: { scope?: unknown; rows?: unknown }) => {
+    if (!active()) throw new Error("Watch session inactive");
+    const [wallet, options, breakdownSnap, storeSnap, membership] = await Promise.all([
+      getDocFromServer(account),
+      getDocsFromServer(query(categories, where("type", "==", "expense"))),
+      getDocsFromServer(breakdowns),
+      getDocsFromServer(stores),
+      getDocFromServer(member),
+    ]);
+    const joined = watchMembershipKey(membership.data()?.joinedAt);
+    if (!active() || membership.metadata.hasPendingWrites || membership.data()?.removedAt != null ||
+        !joined || wallet.metadata.hasPendingWrites || options.metadata.hasPendingWrites ||
+        breakdownSnap.metadata.hasPendingWrites || storeSnap.metadata.hasPendingWrites ||
+        typeof wallet.data()?.name !== "string" || !wallet.data()?.name.trim()) {
+      throw new Error("Watch options unavailable");
+    }
+    // 名前が空白のマスタは取り込まず、件数は上限で切る（buildWatchMasters）。
+    const catalog = {
+      owner: await digest(JSON.stringify([uid, householdId])),
+      scope: await digest(JSON.stringify([uid, householdId, joined])), account: wallet.data()?.name,
+      ...buildWatchMasters(options.docs, breakdownSnap.docs, storeSnap.docs),
+    };
+    // 新しい店舗名の同名探しは、Watchへ送った上限内ではなく全店舗から行う。
+    const allStores = storeSnap.docs.flatMap(item => {
+      const name = item.data().name;
+      return typeof name === "string" && name.trim() ? [{ id: item.id, key: normalizeStoreName(name) }] : [];
+    });
+    const review = new Set<string>();
+    const reasons: Record<string, WatchReviewReason> = {};
+    const revs: Record<string, number> = {};
+    const acked = await syncWatchQueue(catalog, message, active, async write => {
+      revs[write.token] = write.rev ?? 0;
+      const record = doc(records, write.token);
+      const category = doc(categories, write.category.id);
+      const breakdownRef = write.breakdown ? doc(breakdowns, write.breakdown.id) : null;
+      // 新しい店舗: 同名があれば再利用、無ければ店舗名から決めたIDにする（同時作成・再送で1件に収束）。
+      const newStoreName = write.newStoreName ?? null;
+      const newStoreId = newStoreName
+        ? allStores.find(s => s.key === normalizeStoreName(newStoreName))?.id ??
+          "wn-" + (await digest(JSON.stringify(["store", householdId, normalizeStoreName(newStoreName)])))
+            .replace(/[^0-9a-zA-Z]/g, "").slice(0, 40)
+        : null;
+      const storeRef = write.store ? doc(stores, write.store.id)
+        : newStoreId ? doc(stores, newStoreId) : null;
+      await runTransaction(db, async tx => {
+        if (!active()) throw new Error("Watch session expired");
+        const membershipNow = (await tx.get(member)).data();
+        if (watchMembershipKey(membershipNow?.joinedAt) !== joined || membershipNow?.removedAt != null) {
+          throw new Error("Watch membership changed");
+        }
+        const prior = await tx.get(record);
+        const wallet = await tx.get(account);
+        const selected = await tx.get(category);
+        const selectedBreakdown = breakdownRef ? await tx.get(breakdownRef) : undefined;
+        const selectedStore = storeRef ? await tx.get(storeRef) : undefined;
+        if (!active()) throw new Error("Watch session expired");
+        try {
+          if (validateWatchWrite(
+            write, uid, account.id, prior.data(), wallet.data()?.name,
+            selected.data(), selectedBreakdown?.data(), selectedStore?.data(),
+          ) === "existing") return;
+        } catch (error) {
+          review.add(write.token);
+          if (error instanceof WatchReviewError) reasons[write.token] = error.reason;
+          throw error;
+        }
+        const existingStore = selectedStore?.data();
+        const storeName = write.store?.name ??
+          (typeof existingStore?.name === "string" ? existingStore.name : newStoreName) ?? "";
+        const metadata = buildTransactionWriteMetadata({
+          accountName: write.account, categoryName: write.category.name,
+          categoryColor: selected.data()?.color,
+          breakdownName: write.breakdown?.name ?? "",
+          storeName,
+        });
+        const expense = { type: "expense" as const, amount: write.amount, accountId: account.id };
+        tx.set(record, {
+          ...expense, date: write.date, categoryId: category.id, memo: "",
+          breakdownId: write.breakdown?.id ?? null, storeId: storeRef?.id ?? null, createdBy: uid,
+          accountNameSnapshot: metadata.accountName, categoryNameSnapshot: metadata.categoryName,
+          categoryColorSnapshot: metadata.categoryColor,
+          breakdownNameSnapshot: metadata.breakdownName, storeNameSnapshot: metadata.storeName,
+          createdAt: serverTimestamp(), updatedAt: serverTimestamp(),
+        });
+        const [adjustment] = buildBalanceAdjustmentsForCreate(expense);
+        tx.update(account, { balance: increment(adjustment.delta), updatedAt: serverTimestamp() });
+        if (storeRef) {
+          if (write.store) {
+            tx.update(storeRef, { lastUsedAt: serverTimestamp() });
+          } else if (existingStore) {
+            tx.update(storeRef, {
+              ...(existingStore.categoryId == null ? { categoryId: category.id } : {}),
+              lastUsedAt: serverTimestamp(), updatedAt: serverTimestamp(),
+            });
+          } else {
+            tx.set(storeRef, {
+              name: newStoreName, categoryId: category.id,
+              lastUsedAt: serverTimestamp(), updatedAt: serverTimestamp(),
+            });
+          }
+          tx.set(
+            doc(collection(home, "storeCategoryUsage"), `${storeRef.id}_${category.id}`),
+            { storeId: storeRef.id, categoryId: category.id, lastUsedAt: serverTimestamp() },
+            { merge: true },
+          );
+        }
+        tx.set(dataVersionDoc(home), dataVersionPayload(), { merge: true });
+      });
+      bumpLocalWriteEpoch(householdId);
+    });
+    if (!active()) throw new Error("Watch session expired");
+    const pendingReview = [...review].filter(id => !acked.includes(id));
+    return {
+      ...catalog, acked, review: pendingReview,
+      reasons: Object.fromEntries(pendingReview.flatMap(id => reasons[id] ? [[id, reasons[id]]] : [])),
+      // どの版を判定したか。Watchは今の版と違う判定（古い一覧への応答）を無視する。
+      revs: Object.fromEntries([...acked, ...pendingReview].map(id => [id, revs[id] ?? 0])),
+      // Watchは発行時刻が同じ連携情報の再受信で要確認を戻さない。
+      issued: Date.now(),
+    };
+  };
 }
 
 export type ImportTransactionRow = {

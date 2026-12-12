@@ -16,6 +16,7 @@ import { HistoryDisplayPreferenceProvider } from "@/hooks/useHistoryDisplayPrefe
 import { initAppCheck } from "@/lib/appCheck";
 import { waitForAppCheckReadiness } from "@/lib/appCheckReadiness";
 import { useAuth } from "@/lib/auth";
+import { useWatchExpenses } from "@/hooks/useWatchExpenses";
 import {
   clearHouseholdCache,
   initFirestore,
@@ -46,6 +47,12 @@ function RootLayoutContent() {
   const [startupRetryEpoch, setStartupRetryEpoch] = useState(0);
   const [startupPhase, setStartupPhase] = useState<StartupPhase>("booting");
   const segments = useSegments();
+  useWatchExpenses(
+    appCheckReady && !authLoading && resolvedUserId === userId && segments[0] === "(tabs)"
+      ? userId : undefined,
+    resolvedHouseholdId,
+    !authLoading && (!userId || (resolvedUserId === userId && resolvedHouseholdId === null)),
+  );
   const initializedHouseholdRef = useRef<{
     userId: string;
     householdId: string;

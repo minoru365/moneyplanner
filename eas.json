@@ -16,6 +16,14 @@
       "node": "22.23.4",
       "distribution": "internal"
     },
+    "watchflight": {
+      "extends": "production",
+      "environment": "production",
+      "distribution": "store",
+      "env": {
+        "NANBO_WATCH": "1"
+      }
+    },
     "production": {
       "node": "22.23.4",
       "autoIncrement": true,

@@ -57,6 +57,10 @@ graph TD
 
 ---
 
+## Watch連携（開発中）
+
+Watch内で確認済みの支出を保護ファイルへ保存し、WatchConnectivityで未反映一覧を渡す。iPhoneの `useWatchExpenses` → `watchExpenseSession` がWatch発行IDで取引と残高を一括更新し、確定IDを返す。[判断理由](docs/decisions/watch-expense.md)・[検証範囲](docs/watch.md)。
+
 ## 画面構成（4タブ）
 
 ```mermaid

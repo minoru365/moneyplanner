@@ -1,0 +1,132 @@
+const { test } = require("node:test");
+const assert = require("node:assert/strict");
+const xcode = require("xcode");
+const { configure } = require("../plugins/withNanboWatch");
+
+test("only the Watch TestFlight profile declares a companion signing target", () => {
+  const { build } = require("../eas.json");
+  const config = require("../app.config");
+  const input = { config: require("../app.json").expo };
+  const previous = process.env.NANBO_WATCH;
+  try {
+    delete process.env.NANBO_WATCH;
+    const phone = config(input);
+    assert.equal(phone.extra.eas.build?.experimental?.ios?.appExtensions, undefined);
+    assert.equal(build.watchflight.extends, "production");
+    assert.equal(build.watchflight.environment, "production");
+    process.env.NANBO_WATCH = build.watchflight.env.NANBO_WATCH;
+    const watch = config(input);
+    assert.equal(watch.extra.eas.projectId, phone.extra.eas.projectId);
+    assert.deepEqual(watch.extra.eas.build.experimental.ios.appExtensions, [{
+      targetName: "NanboWatch",
+      bundleIdentifier: phone.ios.bundleIdentifier + ".watchkitapp",
+    }]);
+    assert.ok(watch.plugins.includes("./plugins/withNanboWatch"));
+  } finally {
+    if (previous === undefined) delete process.env.NANBO_WATCH;
+    else process.env.NANBO_WATCH = previous;
+  }
+});
+
+test("Watch persists locally before dispatch, without retaining speech", () => {
+  const source = require("node:fs").readFileSync("native/watch/NanboWatch.swift", "utf8");
+  assert.match(source, /\.atomic, \.completeFileProtection/);
+  assert.match(source, /try persist\(next\)\s+publish\(\)/);
+  assert.match(source, /updateApplicationContext/);
+  assert.match(source, /pending\.filter.*review.*prefix\(20\)/);
+  // Rows from another binding may belong to someone else: show a count only, delete in bulk.
+  const previousSection = source.split('Section("以前の記録")')[1].split('Button("再送")')[0];
+  assert.doesNotMatch(previousSection, /選び直す|repick|queueRow|rowLabel|amount|ForEach/);
+  assert.match(previousSection, /store\.deletePrevious\(\)/);
+  assert.match(previousSection, /confirmationDialog/);
+  const purge = source.split("func deletePrevious()")[1].split("func delete(token")[0];
+  assert.match(purge, /\$0\.key != current/);
+  // Judgements on an older revision (a stale queue) never re-flag or drop a re-picked row.
+  assert.match(source, /rev = min\(\(entry\.rev \?\? 0\) \+ 1, revMax\)/);
+  assert.match(source, /let ack = Set\(incoming\.acked\.filter\(sameRev\)\)/);
+  assert.match(source, /incoming\.review\)\.filter\(sameRev\)/);
+  // Re-picking keeps the same ID, is refused for conflicts, and stale contexts don't re-flag it.
+  assert.match(source, /token = entry\.token/);
+  assert.match(source, /reason\(entry\.token\) != "conflict"/);
+  assert.match(source, /let fresh = incoming != state\.catalog/);
+  // Fields added after release must stay optional so older saved files still decode.
+  assert.match(source, /var reasons: \[String: String\]\?/);
+  assert.match(source.split("struct Entry: Codable")[1].split("var id")[0], /let newStoreName: String\?/);
+  assert.match(source, /storeNameMax = 40/);
+  assert.match(source, /TextFieldLink/);
+  assert.match(source, /\.swipeActions\(/);
+  assert.match(source, /func delete\(token: String\)/);
+  // sendMessage is only for the live AI suggestion. The outbox stays on applicationContext.
+  assert.equal(source.match(/sendMessage\(/g).length, 1);
+  const suggest = source.split("func suggest(")[1].split("func refresh()")[0];
+  assert.match(suggest, /sendMessage\(\["classify": text, "scope": scope\]/);
+  assert.doesNotMatch(suggest, /persist|pending|publish|updateApplicationContext/);
+  const outbox = source.split("func publish()")[1].split("func suggest(")[0];
+  assert.doesNotMatch(outbox, /sendMessage/);
+  assert.doesNotMatch(source.split("struct Entry: Codable")[1].split("}")[0], /text|speech|audio/);
+});
+
+test("iPhone answers AI suggestions only for the current signed-in scope, without writing", () => {
+  const bridge = require("node:fs").readFileSync("native/watch/NanboWatchBridge.m", "utf8");
+  const handler = bridge.split("didReceiveMessage:")[1].split("RCT_EXPORT_METHOD")[0];
+  assert.match(handler, /!self\.listening \|\| self\.revokePending \|\| !self\.catalog/);
+  assert.doesNotMatch(handler, /updateApplicationContext|sendEventWithName|NSLog/);
+  assert.match(bridge.split("RCT_EXPORT_METHOD(revoke)")[1].split("RCT_EXPORT_METHOD")[0], /self\.catalog = nil/);
+  const ai = require("node:fs").readFileSync("native/watch/NanboWatchAI.swift", "utf8");
+  assert.match(ai, /@objc\(NanboWatchAI\)/);
+  assert.match(ai, /@objc\(classifyText:scope:catalog:reply:\)/);
+  assert.match(ai, /decoded\.scope == scope/);
+  assert.match(ai, /if #available\(iOS 26\.0, \*\)/);
+  assert.doesNotMatch(ai, /URLSession|print\(|NSLog|os_log|Logger|write\(to/);
+});
+
+test("Watch configuration is opt-in and creates one embedded, separate watchOS app", () => {
+  const config = require("../app.config");
+  const app = { config: { ios: {}, plugins: [] } };
+  const previous = process.env.NANBO_WATCH;
+  try {
+    delete process.env.NANBO_WATCH;
+    assert.ok(!config(app).plugins.includes("./plugins/withNanboWatch"));
+    process.env.NANBO_WATCH = "1";
+    assert.ok(config(app).plugins.includes("./plugins/withNanboWatch"));
+  } finally {
+    if (previous === undefined) delete process.env.NANBO_WATCH;
+    else process.env.NANBO_WATCH = previous;
+  }
+  // In-memory PBX fixture only. Never write into node_modules.
+  const project = xcode.project("node_modules/@react-native-firebase/app/ios/RNFBApp.xcodeproj/project.pbxproj");
+  project.parseSync();
+  const host = project.getFirstTarget().firstTarget;
+  const count = project.getFirstProject().firstProject.targets.length;
+  configure(project, "org.example.phone", "1.2.3", "42");
+  configure(project, "org.example.phone", "1.2.3", "42");
+  assert.equal(project.getFirstProject().firstProject.targets.length, count + 1);
+  const objects = project.hash.project.objects;
+  const watch = Object.values(objects.PBXNativeTarget).find(t => t.name === '"NanboWatch"');
+  assert.ok(host.dependencies.some(d => objects.PBXTargetDependency[d.value].target ===
+    Object.keys(objects.PBXNativeTarget).find(k => objects.PBXNativeTarget[k] === watch)));
+  const embed = host.buildPhases.find(p => p.comment === "Embed Watch Content");
+  const phase = objects.PBXCopyFilesBuildPhase[embed.value];
+  assert.equal(objects.PBXBuildFile[phase.files[0].value].fileRef, watch.productReference);
+  assert.equal(String(phase.dstSubfolderSpec), "16");
+  for (const target of [host, watch]) {
+    const sources = objects.PBXSourcesBuildPhase[target.buildPhases.find(p => p.comment === "Sources").value];
+    const paths = sources.files.map(f => objects.PBXFileReference[objects.PBXBuildFile[f.value].fileRef].path);
+    assert.equal(paths.some(p => p.includes("NanboWatch.swift")), target === watch);
+    assert.equal(paths.some(p => p.includes("NanboWatchBridge.m")), target === host);
+    assert.equal(paths.some(p => p.includes("NanboWatchAI.swift")), target === host);
+  }
+  // FoundationModels is iOS 26+: the host must weak-link it so older iPhones still launch.
+  const hostConfigs = objects.XCConfigurationList[host.buildConfigurationList].buildConfigurations;
+  for (const { value } of hostConfigs) {
+    const flags = [].concat(objects.XCBuildConfiguration[value].buildSettings.OTHER_LDFLAGS);
+    assert.equal(flags.filter(f => f === '"-weak_framework"').length, 1);
+    assert.equal(flags[flags.indexOf('"-weak_framework"') + 1], "FoundationModels");
+  }
+  const output = project.writeSync();
+  assert.doesNotMatch(output, /NanboWatch.*= undefined;/);
+  assert.match(output, /org\.example\.phone\.watchkitapp/);
+  assert.match(output, /WKCompanionAppBundleIdentifier = "?org\.example\.phone/);
+  assert.match(output, /WATCHOS_DEPLOYMENT_TARGET = 10.0/);
+  require("xcode/lib/parser/pbxproj").parse(output);
+});

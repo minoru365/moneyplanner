@@ -27,7 +27,7 @@ export type StorePickerOption = {
 
 export const STORE_PICKER_OPTION_LIMIT = 40;
 
-function normalizeStoreName(name: string): string {
+export function normalizeStoreName(name: string): string {
   return name.trim().toLowerCase();
 }
 

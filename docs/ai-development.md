@@ -6,6 +6,8 @@ AI活用、外部ツール、レビュー、知見退避ルールをまとめる
 
 ## 運用ルール（常時適用）
 
+- Watch連携は[専用の検証表](watch.md)に従う。モックによる再送テストとXcodeプロジェクトの構造検査だけで実機検証済みとしない。
+
 - ドキュメントのSSOTを明確化する。進捗は [PLAN.md](../PLAN.md)、構成/データモデルは [ARCHITECTURE.md](../ARCHITECTURE.md)、リポジトリ固有のAI実行ルールは [CLAUDE.md](../CLAUDE.md) / [.github/copilot-instructions.md](../.github/copilot-instructions.md)、AI運用チェックリストはこの文書を正とする。内容が矛盾した場合は、実行ルールとして [CLAUDE.md](../CLAUDE.md) / [.github/copilot-instructions.md](../.github/copilot-instructions.md) を優先し、この文書を同期更新する。
 - Firebase Rules、App Check、Auth、世帯参加/解除、認証解除、課金、暗号化などのセキュリティ/プライバシー影響がある変更は人間レビューを必須とする。
 - AI/外部ツール利用時は、本番の家計明細・秘密情報・認証情報を渡さない。

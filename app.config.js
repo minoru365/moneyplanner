@@ -1,13 +1,33 @@
 module.exports = ({ config }) => {
+  const watch = process.env.NANBO_WATCH === "1";
   const plugins = [
     ...(config.plugins ?? []),
     "expo-iap",
     "./plugins/withRNFirebaseStaticFramework",
+    ...(watch ? ["./plugins/withNanboWatch"] : []),
   ];
 
   return {
     ...config,
     plugins,
+    ...(watch && {
+      extra: {
+        ...config.extra,
+        eas: {
+          ...config.extra?.eas,
+          build: {
+            experimental: {
+              ios: {
+                appExtensions: [{
+                  targetName: "NanboWatch",
+                  bundleIdentifier: config.ios.bundleIdentifier + ".watchkitapp",
+                }],
+              },
+            },
+          },
+        },
+      },
+    }),
     ios: {
       ...config.ios,
       googleServicesFile:

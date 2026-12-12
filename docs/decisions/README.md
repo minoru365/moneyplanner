@@ -4,6 +4,8 @@
 
 ## 一覧
 
+- [Apple Watchの支出保存と再送](watch-expense.md)
+
 - [Cloud Firestore移行](firestore-migration.md)
 - [計画タブ廃止](plan-feature-retirement.md)
 - [招待コード参加の総当たり対策](invite-join-bruteforce-mitigation.md)
