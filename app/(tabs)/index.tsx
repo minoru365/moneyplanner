@@ -1,5 +1,4 @@
 import { query, where } from "@react-native-firebase/firestore";
-import { useBottomTabBarHeight } from "@react-navigation/bottom-tabs";
 import { useFocusEffect } from "expo-router";
 import React, {
     useCallback,
@@ -19,6 +18,7 @@ import {
 } from "react-native";
 
 import TransactionEditor from "@/components/TransactionEditor";
+import { useBottomTabOverflow } from "@/components/ui/TabBarBackground";
 import { useAppTheme } from "@/hooks/useAppTheme";
 import { useCachedStoreOptions } from "@/hooks/useCachedStoreOptions";
 import { useCollection, useHouseholdId } from "@/hooks/useFirestore";
@@ -75,7 +75,7 @@ async function withTimeout<T>(
 
 export default function RecordScreen() {
   const { colors } = useAppTheme();
-  const tabBarHeight = useBottomTabBarHeight();
+  const bottomTabOverflow = useBottomTabOverflow();
   const householdId = useHouseholdId();
 
   const [type, setType] = useState<TransactionType>("expense");
@@ -386,7 +386,7 @@ export default function RecordScreen() {
         memo={memo}
         incomeColor={incomeColor}
         expenseColor={expenseColor}
-        bottomInset={tabBarHeight}
+        footerBottomPadding={bottomTabOverflow + 8}
         submitLabel={saving ? "保存中..." : "保存する"}
         onTypeChange={handleTypeChange}
         onAmountRawChange={setAmountRaw}

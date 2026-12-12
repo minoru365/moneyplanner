@@ -7,6 +7,7 @@ import {
   Text,
   TouchableOpacity,
   View,
+  useWindowDimensions,
 } from "react-native";
 
 import MonthPickerModal from "@/components/MonthPickerModal";
@@ -57,6 +58,7 @@ const MONTH_LABELS = [
 
 export default function SummaryScreen() {
   const { colors } = useAppTheme();
+  const { width } = useWindowDimensions();
   const householdId = useHouseholdId();
 
   const now = new Date();
@@ -191,6 +193,37 @@ export default function SummaryScreen() {
 
   const incomeColor = colors.income;
   const expenseColor = colors.expense;
+
+  function renderAmount(
+    amount: number | null,
+    kind: "income" | "expense" | "balance",
+    variant: "summary" | "month" | "total" = "summary",
+  ) {
+    const positiveBalance = kind === "balance" && amount !== null && amount >= 0;
+    const value = amount === null ? "-" : `${positiveBalance ? "+" : ""}¥${fmt(amount)}`;
+    const color = amount === null
+      ? colors.subText
+      : kind === "income" || positiveBalance ? incomeColor : expenseColor;
+    const summary = variant === "summary";
+    const base = summary ? styles.summaryValue : styles.yearCell;
+    // カードの余白を除き、サマリーは3等分、年表は月と金額を1:2:2:2で配置。
+    const columnWidth = summary ? (width - 48) / 3 : ((width - 50) * 2) / 7;
+    const fontSize = Math.min(base.fontSize, columnWidth / (value.length * 0.62));
+    return (
+      <Text
+        numberOfLines={1}
+        adjustsFontSizeToFit
+        minimumFontScale={0.5}
+        style={[
+          base,
+          { color, fontSize },
+          variant === "total" && styles.yearTotal,
+        ]}
+      >
+        {value}
+      </Text>
+    );
+  }
   const warningColor = colors.warning;
   const exceededColor = colors.exceeded;
   const safeColor = colors.safe;
@@ -358,36 +391,25 @@ export default function SummaryScreen() {
                   >
                     収入
                   </Text>
-                  <Text style={[styles.summaryValue, { color: incomeColor }]}>
-                    ¥{fmt(totalIncome)}
-                  </Text>
+                  {renderAmount(totalIncome, "income")}
                 </View>
-                <View style={styles.summaryDivider} />
+                <View style={[styles.summaryDivider, { backgroundColor: colors.border }]} />
                 <View style={styles.summaryItem}>
                   <Text
                     style={[styles.summaryLabel, { color: colors.subText }]}
                   >
                     支出
                   </Text>
-                  <Text style={[styles.summaryValue, { color: expenseColor }]}>
-                    ¥{fmt(totalExpense)}
-                  </Text>
+                  {renderAmount(totalExpense, "expense")}
                 </View>
-                <View style={styles.summaryDivider} />
+                <View style={[styles.summaryDivider, { backgroundColor: colors.border }]} />
                 <View style={styles.summaryItem}>
                   <Text
                     style={[styles.summaryLabel, { color: colors.subText }]}
                   >
                     収支
                   </Text>
-                  <Text
-                    style={[
-                      styles.summaryValue,
-                      { color: balance >= 0 ? incomeColor : expenseColor },
-                    ]}
-                  >
-                    {balance >= 0 ? "+" : ""}¥{fmt(balance)}
-                  </Text>
+                  {renderAmount(balance, "balance")}
                 </View>
               </View>
             </View>
@@ -656,36 +678,25 @@ export default function SummaryScreen() {
                   >
                     収入合計
                   </Text>
-                  <Text style={[styles.summaryValue, { color: incomeColor }]}>
-                    ¥{fmt(yearTotalIncome)}
-                  </Text>
+                  {renderAmount(yearTotalIncome, "income")}
                 </View>
-                <View style={styles.summaryDivider} />
+                <View style={[styles.summaryDivider, { backgroundColor: colors.border }]} />
                 <View style={styles.summaryItem}>
                   <Text
                     style={[styles.summaryLabel, { color: colors.subText }]}
                   >
                     支出合計
                   </Text>
-                  <Text style={[styles.summaryValue, { color: expenseColor }]}>
-                    ¥{fmt(yearTotalExpense)}
-                  </Text>
+                  {renderAmount(yearTotalExpense, "expense")}
                 </View>
-                <View style={styles.summaryDivider} />
+                <View style={[styles.summaryDivider, { backgroundColor: colors.border }]} />
                 <View style={styles.summaryItem}>
                   <Text
                     style={[styles.summaryLabel, { color: colors.subText }]}
                   >
                     収支
                   </Text>
-                  <Text
-                    style={[
-                      styles.summaryValue,
-                      { color: yearBalance >= 0 ? incomeColor : expenseColor },
-                    ]}
-                  >
-                    {yearBalance >= 0 ? "+" : ""}¥{fmt(yearBalance)}
-                  </Text>
+                  {renderAmount(yearBalance, "balance")}
                 </View>
               </View>
             </View>
@@ -752,36 +763,9 @@ export default function SummaryScreen() {
                     >
                       {MONTH_LABELS[row.month - 1]}
                     </Text>
-                    <Text
-                      style={[
-                        styles.yearCell,
-                        { color: hasData ? incomeColor : colors.subText },
-                      ]}
-                    >
-                      {hasData ? `¥${fmt(row.income)}` : "-"}
-                    </Text>
-                    <Text
-                      style={[
-                        styles.yearCell,
-                        { color: hasData ? expenseColor : colors.subText },
-                      ]}
-                    >
-                      {hasData ? `¥${fmt(row.expense)}` : "-"}
-                    </Text>
-                    <Text
-                      style={[
-                        styles.yearCell,
-                        {
-                          color: !hasData
-                            ? colors.subText
-                            : bal >= 0
-                              ? incomeColor
-                              : expenseColor,
-                        },
-                      ]}
-                    >
-                      {!hasData ? "-" : `${bal >= 0 ? "+" : ""}¥${fmt(bal)}`}
-                    </Text>
+                    {renderAmount(hasData ? row.income : null, "income", "month")}
+                    {renderAmount(hasData ? row.expense : null, "expense", "month")}
+                    {renderAmount(hasData ? bal : null, "balance", "month")}
                   </View>
                 );
               })}
@@ -800,33 +784,9 @@ export default function SummaryScreen() {
                 >
                   合計
                 </Text>
-                <Text
-                  style={[
-                    styles.yearCell,
-                    { color: incomeColor, fontWeight: "700" },
-                  ]}
-                >
-                  ¥{fmt(yearTotalIncome)}
-                </Text>
-                <Text
-                  style={[
-                    styles.yearCell,
-                    { color: expenseColor, fontWeight: "700" },
-                  ]}
-                >
-                  ¥{fmt(yearTotalExpense)}
-                </Text>
-                <Text
-                  style={[
-                    styles.yearCell,
-                    {
-                      color: yearBalance >= 0 ? incomeColor : expenseColor,
-                      fontWeight: "700",
-                    },
-                  ]}
-                >
-                  {yearBalance >= 0 ? "+" : ""}¥{fmt(yearBalance)}
-                </Text>
+                {renderAmount(yearTotalIncome, "income", "total")}
+                {renderAmount(yearTotalExpense, "expense", "total")}
+                {renderAmount(yearBalance, "balance", "total")}
               </View>
             </View>
           </>
@@ -892,18 +852,21 @@ const styles = StyleSheet.create({
   summaryCard: {
     borderRadius: 12,
     borderWidth: 1,
-    padding: 16,
+    paddingVertical: 16,
+    paddingHorizontal: 10,
     marginBottom: 12,
   },
   summaryRow: { flexDirection: "row", alignItems: "center" },
-  summaryItem: { flex: 1, alignItems: "center" },
-  summaryLabel: { fontSize: 12, marginBottom: 4 },
+  summaryItem: { flex: 1, minWidth: 0, alignItems: "center" },
+  summaryLabel: { fontSize: 13, fontWeight: "600", marginBottom: 4 },
   summaryValue: {
     fontSize: 16,
     fontWeight: "700",
     fontVariant: ["tabular-nums"],
+    width: "100%",
+    textAlign: "center",
   },
-  summaryDivider: { width: 1, height: 40, backgroundColor: "#E0E0E0" },
+  summaryDivider: { width: 1, height: 40 },
   tableCard: {
     borderRadius: 12,
     borderWidth: 1,
@@ -921,10 +884,11 @@ const styles = StyleSheet.create({
     alignItems: "center",
     paddingHorizontal: 12,
     paddingVertical: 10,
+    minHeight: 44,
     borderTopWidth: StyleSheet.hairlineWidth,
   },
   categoryDot: { width: 8, height: 8, borderRadius: 4, marginRight: 8 },
-  categoryName: { flex: 1, fontSize: 14 },
+  categoryName: { flex: 1, minWidth: 0, marginRight: 8, fontSize: 14 },
   categoryAmount: {
     fontSize: 14,
     fontWeight: "600",
@@ -953,8 +917,10 @@ const styles = StyleSheet.create({
     borderTopWidth: StyleSheet.hairlineWidth,
   },
   yearMonthLabel: { flex: 1, fontSize: 14 },
+  yearTotal: { fontWeight: "700" },
   yearCell: {
     flex: 2,
+    minWidth: 0,
     fontSize: 13,
     textAlign: "right",
     fontVariant: ["tabular-nums"],

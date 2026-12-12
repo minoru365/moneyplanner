@@ -17,6 +17,7 @@ import {
     StyleSheet,
     Text,
     TouchableOpacity,
+    useWindowDimensions,
     View,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -110,6 +111,7 @@ type UncopiedRecord = {
 };
 
 const WEEKDAYS = ["日", "月", "火", "水", "木", "金", "土"];
+const TX_TITLE_LINE_HEIGHT = 21;
 
 function formatAmount(amount: number): string {
   return amount.toLocaleString("ja-JP");
@@ -139,6 +141,8 @@ function toLocalDate(dateStr: string): Date {
 
 export default function HistoryScreen() {
   const { colors } = useAppTheme();
+  const { fontScale } = useWindowDimensions();
+  const titleHeight = Math.ceil(TX_TITLE_LINE_HEIGHT * fontScale);
   const bottomTabOverflow = useBottomTabOverflow();
   const safeAreaInsets = useSafeAreaInsets();
   const householdId = useHouseholdId();
@@ -1065,6 +1069,7 @@ export default function HistoryScreen() {
 
   const renderTransactionItem = (tx: Transaction) => {
     const isSelected = selectedTxIds.includes(tx.id);
+    const amountText = `${tx.type === "income" ? "+" : "-"}¥${formatAmount(tx.amount)}`;
     return (
       <TouchableOpacity
         key={tx.id}
@@ -1103,13 +1108,19 @@ export default function HistoryScreen() {
             isSelected && { borderColor: colors.tint },
           ]}
         >
-          <View
-            style={[styles.categoryDot, { backgroundColor: tx.categoryColor }]}
-          />
-          <View style={styles.txMain}>
-            <Text style={[styles.txCategory, { color: colors.text }]}>
+          <View style={[styles.txTitleRow, isSelectionMode && styles.txTitleSelecting]}>
+            <View
+              style={[styles.categoryDot, { backgroundColor: tx.categoryColor }]}
+            />
+            <Text
+              style={[styles.txCategory, { color: colors.text }]}
+              numberOfLines={1}
+              ellipsizeMode="tail"
+            >
               {tx.categoryName}
             </Text>
+          </View>
+          <View style={[styles.txMain, { paddingTop: titleHeight }]}>
             {tx.breakdownName ? (
               <Text
                 style={[styles.txMemo, { color: colors.subText }]}
@@ -1156,35 +1167,45 @@ export default function HistoryScreen() {
               </View>
             ) : null}
             <View style={styles.txMetaRow}>
-              <IconSymbol name="calendar" size={12} color={colors.subText} />
-              <Text style={[styles.txMetaText, { color: colors.subText }]}>
+              <IconSymbol name="calendar" size={14} color={colors.text} />
+              <Text style={[styles.txDate, { color: colors.text }]}>
                 {displayDate(tx.date)}
               </Text>
             </View>
           </View>
-          <Text
-            style={[
-              styles.txAmount,
-              {
-                color: tx.type === "income" ? incomeColor : expenseColor,
-              },
-            ]}
-          >
-            {tx.type === "income" ? "+" : "-"}¥{formatAmount(tx.amount)}
-          </Text>
-
-          {!isSelectionMode ? (
-            <View style={styles.actionButtons}>
+          <View style={styles.txTrailing}>
+            <Text
+              numberOfLines={1}
+              adjustsFontSizeToFit
+              minimumFontScale={0.5}
+              style={[
+                styles.txAmount,
+                { color: tx.type === "income" ? incomeColor : expenseColor },
+                isSelectionMode && styles.txAmountSelecting,
+                // タイトルと編集ボタンの両方を避け、金額はカードの中央に保つ。
+                { marginVertical: Math.max(titleHeight + 8, isSelectionMode ? 0 : 44) },
+              ]}
+            >
+              {amountText}
+            </Text>
+            {!isSelectionMode ? (
               <TouchableOpacity
-                style={[styles.editButton, { borderColor: colors.border }]}
+                style={styles.editButton}
                 onPress={() => openEditModal(tx)}
+                accessibilityRole="button"
+                accessibilityLabel={`${tx.categoryName}の記録を編集`}
               >
-                <Text style={[styles.editButtonText, { color: colors.tint }]}>
+                <Text
+                  style={[
+                    styles.editButtonText,
+                    { color: colors.tint, borderColor: colors.border },
+                  ]}
+                >
                   編集
                 </Text>
               </TouchableOpacity>
-            </View>
-          ) : null}
+            ) : null}
+          </View>
         </View>
       </TouchableOpacity>
     );
@@ -1692,7 +1713,7 @@ export default function HistoryScreen() {
                 memo={editMemo}
                 incomeColor={incomeColor}
                 expenseColor={expenseColor}
-                bottomInset={safeAreaInsets.bottom + 8}
+                footerBottomPadding={safeAreaInsets.bottom + 24}
                 onAccountPickerOpen={handleEditAccountPickerOpen}
                 submitLabel="更新する"
                 onTypeChange={handleEditTypeChange}
@@ -1874,10 +1895,26 @@ const styles = StyleSheet.create({
     padding: 12,
     flex: 1,
   },
-  txItemShifted: { marginLeft: 4 },
-  categoryDot: { width: 10, height: 10, borderRadius: 5, marginRight: 10 },
-  txMain: { flex: 1 },
-  txCategory: { fontSize: 15, fontWeight: "600" },
+  txItemShifted: { marginLeft: 4, paddingHorizontal: 8 },
+  txTitleRow: {
+    position: "absolute",
+    zIndex: 1,
+    top: 12,
+    left: 12,
+    right: 12,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+  },
+  txTitleSelecting: { left: 8, right: 8 },
+  categoryDot: { width: 10, height: 10, borderRadius: 5 },
+  txMain: { flex: 1, minWidth: 0, alignSelf: "flex-start" },
+  txCategory: {
+    flex: 1,
+    fontSize: 15,
+    lineHeight: TX_TITLE_LINE_HEIGHT,
+    fontWeight: "600",
+  },
   txMemo: { fontSize: 12, marginTop: 2 },
   txMetaRow: {
     flexDirection: "row",
@@ -1886,24 +1923,40 @@ const styles = StyleSheet.create({
     gap: 4,
   },
   txMetaText: { fontSize: 12, flexShrink: 1 },
+  txDate: { fontSize: 14, fontWeight: "600", flexShrink: 1 },
+  txTrailing: {
+    alignSelf: "stretch",
+    justifyContent: "center",
+    alignItems: "flex-end",
+    marginLeft: 8,
+    marginVertical: -6,
+    maxWidth: "50%",
+  },
   txAmount: {
-    fontSize: 16,
+    maxWidth: "100%",
+    fontSize: 17,
     fontWeight: "700",
     fontVariant: ["tabular-nums"],
+    textAlign: "right",
   },
-  actionButtons: {
-    flexDirection: "row",
-    alignItems: "center",
-    marginLeft: 10,
-    gap: 6,
-  },
+  txAmountSelecting: { fontSize: 16 },
   editButton: {
+    position: "absolute",
+    bottom: 0,
+    right: 0,
+    justifyContent: "center",
+    alignItems: "flex-end",
+    minWidth: 44,
+    height: 44,
+  },
+  editButtonText: {
+    fontSize: 12,
+    fontWeight: "700",
     borderWidth: 1,
     borderRadius: 8,
     paddingHorizontal: 9,
     paddingVertical: 4,
   },
-  editButtonText: { fontSize: 12, fontWeight: "700" },
   deleteButton: {
     borderWidth: 1,
     borderRadius: 8,

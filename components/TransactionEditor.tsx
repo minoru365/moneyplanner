@@ -78,7 +78,7 @@ type Props = {
   memo: string;
   incomeColor: string;
   expenseColor: string;
-  bottomInset?: number;
+  footerBottomPadding: number;
   onAccountPickerOpen?: () => void | Promise<unknown>;
   onStorePickerOpen?: () => void | Promise<unknown>;
   submitLabel: string;
@@ -139,7 +139,7 @@ export default function TransactionEditor({
   memo,
   incomeColor,
   expenseColor,
-  bottomInset = 0,
+  footerBottomPadding,
   onAccountPickerOpen,
   onStorePickerOpen,
   submitLabel,
@@ -346,7 +346,7 @@ export default function TransactionEditor({
                   minimumFontScale={0.5}
                   style={[
                     styles.amountInputText,
-                    { color: amountRaw ? activeColor : colors.border },
+                    { color: amountRaw ? activeColor : colors.subText },
                   ]}
                 >
                   {amountDisplay.replace(/^¥/, "") || "0"}
@@ -358,7 +358,11 @@ export default function TransactionEditor({
           <TextInput
             style={[
               styles.memoInput,
-              { color: colors.text, borderColor: colors.border },
+              {
+                color: colors.text,
+                backgroundColor: colors.card,
+                borderColor: isMemoFocused ? colors.tint : colors.border,
+              },
             ]}
             value={memo}
             onChangeText={onMemoChange}
@@ -505,10 +509,15 @@ export default function TransactionEditor({
               ]}
               onPress={openCategoryPicker}
             >
+              {selectedCategory?.color ? (
+                <View
+                  style={[styles.fullCategoryDot, { backgroundColor: selectedCategory.color }]}
+                />
+              ) : null}
               <Text
                 style={[
                   styles.selectorValue,
-                  { color: selectedCategory?.color || colors.text },
+                  { color: selectedCategory ? colors.text : colors.subText },
                 ]}
               >
                 {categoryDisplayName}
@@ -569,7 +578,7 @@ export default function TransactionEditor({
             {
               borderTopColor: colors.border,
               backgroundColor: colors.background,
-              paddingBottom: 16 + bottomInset,
+              paddingBottom: footerBottomPadding,
             },
           ]}
         >
@@ -975,12 +984,13 @@ const styles = StyleSheet.create({
   yen: { fontSize: 28, fontWeight: "700", marginRight: 4 },
   amountInputButton: { flex: 1, minHeight: 44, justifyContent: "center" },
   amountInputText: {
-    fontSize: 36,
+    fontSize: 38,
     fontWeight: "700",
     fontVariant: ["tabular-nums"],
   },
   dateText: { fontSize: 18, fontWeight: "500" },
   selectorButton: {
+    minHeight: 48,
     borderWidth: 1.5,
     borderRadius: 10,
     paddingHorizontal: 12,
@@ -993,6 +1003,7 @@ const styles = StyleSheet.create({
     fontSize: 16,
     fontWeight: "600",
     flex: 1,
+    minWidth: 0,
   },
   selectorAction: {
     marginLeft: 12,
@@ -1010,9 +1021,8 @@ const styles = StyleSheet.create({
     borderRadius: 8,
     paddingHorizontal: 12,
     paddingVertical: 9,
-    fontSize: 15,
-    minHeight: 44,
-    marginTop: 8,
+    fontSize: 17,
+    minHeight: 48,
   },
   memoDoneButton: {
     marginTop: 8,
