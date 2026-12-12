@@ -39,3 +39,7 @@
 - [CLAUDE.md](../CLAUDE.md) と [.github/copilot-instructions.md](copilot-instructions.md) は同格の正典とする。両AIに共通する規則は、同一タスク内で両ファイルへ同じ内容で同期する。
 - Copilot CLI / VS Code エージェントモード固有の運用メモはこのファイルではなく [docs/copilot-cli-workflows.md](../docs/copilot-cli-workflows.md) に置く。
 - 主要ファイル構成は [ARCHITECTURE.md](../ARCHITECTURE.md)、実機確認手順は [docs/development-setup.md](../docs/development-setup.md#dev-clientでの動作確認) を参照する。
+
+## ローカル専用の運用ルール
+
+- Orbit・共通ルールの写しはローカル専用とし、公開リポジトリには含めない（Claude Code は `CLAUDE.local.md`、詳細は `.ai/`）。ファイルが無い環境では読み飛ばす。

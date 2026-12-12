@@ -40,3 +40,7 @@
 - [CLAUDE.md](CLAUDE.md) と [.github/copilot-instructions.md](.github/copilot-instructions.md) は同格の正典とする。両AIに共通する規則は、同一タスク内で両ファイルへ同じ内容で同期する。
 - Claude Code固有の内容（preview禁止、Claude向け運用制約など）はこのファイルだけに置く。
 - 主要ファイル構成は [ARCHITECTURE.md](ARCHITECTURE.md)、実機確認手順（`npx expo start` ほか）は [docs/development-setup.md](docs/development-setup.md#dev-clientでの動作確認) を参照する。
+
+## ローカル専用の運用ルール
+
+- Orbit・共通ルールの写しはローカル専用とし、公開リポジトリには含めない（Claude Code は `CLAUDE.local.md`、詳細は `.ai/`）。ファイルが無い環境では読み飛ばす。

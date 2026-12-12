@@ -69,3 +69,24 @@ docs/superpowers/
 
 # Orbit・個人運用の写し（公開リポジトリへ含めない）
 .ai/
+
+# ローカル専用のAI運用（公開リポジトリへ含めない）
+CLAUDE.local.md
+.claude/
+.devcontainer/
+
+# 実機の画面写真（実データが写りうるため含めない）
+assets/images/スクリーンショット*
+
+# 内部運用の記録・手順（公開しても利用者に役立たないもの）
+docs/ai-development.md
+docs/app-privacy-audit.md
+docs/app-store-submission-draft.md
+docs/copilot-cli-workflows.md
+docs/dependency-audit-*.md
+docs/known-issues.md
+docs/operations-data-access-policy.md
+docs/operations-release-gate.md
+docs/privacy-and-monetization.md
+docs/release-checklist.md
+docs/testflight-history.md
