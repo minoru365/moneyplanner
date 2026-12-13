@@ -41,8 +41,15 @@ struct NanboWatchShortcuts: AppShortcutsProvider {
             intent: RecordExpenseIntent(),
             phrases: [
                 "\(.applicationName)で記録",
-                "\(.applicationName)で支出を記録",
+                "\(.applicationName)で記録して",
                 "\(.applicationName)に記録",
+                "\(.applicationName)に記録して",
+                "\(.applicationName)で支出を記録",
+                "\(.applicationName)で支出を記録して",
+                "\(.applicationName)で家計簿",
+                "\(.applicationName)で家計簿をつけて",
+                "\(.applicationName)で入力",
+                "\(.applicationName)で入力して",
             ],
             shortTitle: "支出を記録",
             systemImageName: "yensign.circle"
@@ -629,62 +636,69 @@ private struct AmountPad: View {
         Int(digits).flatMap { (1...100_000_000).contains($0) ? $0 : nil }
     }
 
-    // 標準ボタンは余白が大きく4段が画面に収まらないため、高さを画面に合わせた自前のキーにする。
+    // シート内の実測高さ（GeometryReader）から4段のキー高を計算し、スクロールせず1画面に確実に収める。
     var body: some View {
-        VStack(spacing: 3) {
-            Text(title).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
-            Text("¥\((Int(digits) ?? 0).formatted(.number.locale(Locale(identifier: "ja_JP"))))")
-                .font(.headline).monospacedDigit().lineLimit(1).minimumScaleFactor(0.6)
-                .accessibilityLabel("金額 \(Int(digits) ?? 0)円")
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 3), count: 3), spacing: 3) {
-                ForEach(["1", "2", "3", "4", "5", "6", "7", "8", "9"], id: \.self) { key($0) }
-                Button {
-                    if !digits.isEmpty { digits.removeLast() }
-                } label: {
-                    Image(systemName: "delete.left").font(.footnote)
+        GeometryReader { geo in
+            let spacing: CGFloat = 3
+            let headerHeight: CGFloat = 22
+            let bottomPad: CGFloat = 4
+            let keyHeight = max(20, floor((geo.size.height - headerHeight - bottomPad - spacing * 4) / 4))
+            VStack(spacing: spacing) {
+                Text("¥\((Int(digits) ?? 0).formatted(.number.locale(Locale(identifier: "ja_JP"))))")
+                    .font(.headline).monospacedDigit().lineLimit(1).minimumScaleFactor(0.6)
+                    .frame(maxWidth: .infinity, minHeight: headerHeight, maxHeight: headerHeight)
+                    .accessibilityLabel("\(title) 金額 \(Int(digits) ?? 0)円")
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: spacing), count: 3), spacing: spacing) {
+                    ForEach(["1", "2", "3", "4", "5", "6", "7", "8", "9"], id: \.self) { key($0, height: keyHeight) }
+                    Button {
+                        if !digits.isEmpty { digits.removeLast() }
+                    } label: {
+                        Image(systemName: "delete.left").font(.footnote)
+                    }
+                    .buttonStyle(PadKey(height: keyHeight))
+                    .accessibilityLabel("1文字消す")
+                    key("0", height: keyHeight)
+                    Button {
+                        if let value { onNext(value) }
+                    } label: {
+                        Text("次へ").font(.footnote.bold()).foregroundStyle(.black).minimumScaleFactor(0.8)
+                    }
+                    .buttonStyle(PadKey(height: keyHeight, fill: .cyan))
+                    .disabled(value == nil)
+                    .opacity(value == nil ? 0.4 : 1)
                 }
-                .buttonStyle(PadKey())
-                .accessibilityLabel("1文字消す")
-                key("0")
-                Button {
-                    if let value { onNext(value) }
-                } label: {
-                    Text("次へ").font(.footnote.bold()).foregroundStyle(.black)
-                }
-                .buttonStyle(PadKey(fill: .cyan))
-                .disabled(value == nil)
-                .opacity(value == nil ? 0.4 : 1)
             }
+            .padding(.horizontal, 4)
+            .padding(.bottom, bottomPad)
+            .frame(width: geo.size.width, height: geo.size.height, alignment: .top)
         }
     }
 
-    private func key(_ digit: String) -> some View {
+    private func key(_ digit: String, height: CGFloat) -> some View {
         Button {
             guard digits.count < 9, !(digits.isEmpty && digit == "0") else { return }
             digits += digit
         } label: {
-            Text(digit).font(.body.bold()).monospacedDigit()
+            Text(digit).font(.body.bold()).monospacedDigit().minimumScaleFactor(0.7)
         }
-        .buttonStyle(PadKey())
+        .buttonStyle(PadKey(height: height))
     }
 }
 
-// 全サイズのWatchで1画面に収めるため、キーと行の高さを画面の高さから決める。
-// 高さ: 40mm 197pt / 41mm 215pt / 44mm 224pt / 45mm 242pt / 46mm 248pt / 49mm 251pt。
-// キー: シート見出し約34 + 見出し13 + 金額22 + 間隔15 ≒ 90pt を除いた残りを4段で割る（40mm 26.75pt 〜 49mm 40pt）。
-// 行: 確認画面の固定部分（見出し・金額・推測の出どころ・間隔）約108ptを除き4行で割る（28〜36pt）。
+// 確認画面の行の高さを画面の高さから決める（40mm 197pt 〜 49mm 251pt）。
+// 固定部分（上バー・見出し・金額・推測の出どころ・間隔）を除いて4行で割り、1画面に収めやすくする。
 private enum ScreenFit {
     static let height = WKInterfaceDevice.current().screenBounds.height
-    static let key: CGFloat = min(40, max(24, (height - 90) / 4))
-    static let row: CGFloat = min(36, max(28, (height - 108) / 4))
+    static let row: CGFloat = min(34, max(26, (height - 132) / 4))
 }
 
 private struct PadKey: ButtonStyle {
+    var height: CGFloat
     var fill: Color = Color.white.opacity(0.18)
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .frame(maxWidth: .infinity, minHeight: ScreenFit.key, maxHeight: ScreenFit.key)
+            .frame(maxWidth: .infinity, minHeight: height, maxHeight: height)
             .background(fill.opacity(configuration.isPressed ? 0.5 : 1), in: RoundedRectangle(cornerRadius: 6))
             .contentShape(Rectangle())
     }
@@ -732,7 +746,7 @@ private struct ManualFlow: View {
 
     var body: some View {
         if amount == nil {
-            ScrollView { AmountPad(title: "手入力 1/4 金額", initial: nil) { amount = $0 } }
+            AmountPad(title: "手入力 1/4 金額", initial: nil) { amount = $0 }
         } else if let cat = category {
             if !breakdownDone {
                 List {
@@ -917,11 +931,21 @@ private struct ExpenseView: View {
         if !store.previous.isEmpty {
             Button("以前の記録 \(store.previous.count)件") { showingQueue = true }.font(.caption)
         }
-        SiriTipView(intent: RecordExpenseIntent())
-            .siriTipViewStyle(.dark)
-        Text("別名「なんぼ」でも呼べます")
-            .font(.caption2)
-            .foregroundStyle(.secondary)
+        // watchOSのSiriTipViewは環境や登録直後に空表示になり得るため、常に見える案内カードを表示する。
+        VStack(spacing: 2) {
+            Label("Siriで記録", systemImage: "waveform.circle.fill")
+                .font(.caption.bold())
+                .foregroundStyle(.cyan)
+            Text("「なんぼで記録して」")
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 6)
+        .padding(.horizontal, 8)
+        .background(Color.white.opacity(0.1), in: RoundedRectangle(cornerRadius: 10))
     }
 
     @ViewBuilder
@@ -939,11 +963,9 @@ private struct ExpenseView: View {
             .buttonStyle(.plain)
             .accessibilityLabel("金額 \(item.amount)円、タップで修正")
             .sheet(isPresented: $editingAmount) {
-                ScrollView {
-                    AmountPad(title: "金額を修正", initial: item.amount) { value in
-                        draft?.amount = value
-                        editingAmount = false
-                    }
+                AmountPad(title: "金額を修正", initial: item.amount) { value in
+                    draft?.amount = value
+                    editingAmount = false
                 }
             }
             if aiToken == item.token {

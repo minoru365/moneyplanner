@@ -86,8 +86,15 @@ struct NanboPhoneShortcuts: AppShortcutsProvider {
             intent: RecordExpensePhoneIntent(),
             phrases: [
                 "\(.applicationName)で記録",
-                "\(.applicationName)で支出を記録",
+                "\(.applicationName)で記録して",
                 "\(.applicationName)に記録",
+                "\(.applicationName)に記録して",
+                "\(.applicationName)で支出を記録",
+                "\(.applicationName)で支出を記録して",
+                "\(.applicationName)で家計簿",
+                "\(.applicationName)で家計簿をつけて",
+                "\(.applicationName)で入力",
+                "\(.applicationName)で入力して",
             ],
             shortTitle: "支出を記録",
             systemImageName: "yensign.circle"

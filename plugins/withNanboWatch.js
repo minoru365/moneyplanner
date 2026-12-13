@@ -3,10 +3,11 @@ const path = require("node:path");
 const { withInfoPlist, withXcodeProject } = require("expo/config-plugins");
 
 const name = "NanboWatch";
-// Siri が日本語で「なんぼ」と認識できるよう、iOS と watchOS の両方に同じ代替名（上限3件）を設定する。
+// Siri が日本語で「なんぼ」「NANBO」と認識できるよう、iOS と watchOS の両方に同じ代替名（上限3件）を設定する。
 const alternativeAppNames = [
   { INAlternativeAppName: "なんぼ", INAlternativeAppNamePronunciationHint: "なんぼ" },
   { INAlternativeAppName: "ナンボ", INAlternativeAppNamePronunciationHint: "なんぼ" },
+  { INAlternativeAppName: "NANBO", INAlternativeAppNamePronunciationHint: "なんぼ" },
 ];
 
 function watchInfoPlist() {
