@@ -1,65 +1,60 @@
 import { strict as assert } from "node:assert";
 import { test } from "node:test";
 
-import { mergeWatchSuggestion, resolveAliasedSuggestion } from "./watchSuggestion";
+import { mergeWatchSuggestion, resolveNamedSuggestion } from "./watchSuggestion";
 
 const categories = [
   { id: "food", name: "食費" },
   { id: "fun", name: "交際費" },
+  { id: "daily", name: "日用品" },
 ];
 const breakdowns = [
-  { id: "lunch", name: "昼ご飯", categoryId: "food" },
+  { id: "lunch", name: "外食", categoryId: "food" },
+  { id: "grocery", name: "食料品", categoryId: "food" },
   { id: "drink", name: "飲み会", categoryId: "fun" },
+  { id: "fun-out", name: "外食", categoryId: "fun" },
 ];
-const stores = [
-  { id: "lawson", name: "ローソン", categoryId: "food" },
-  { id: "bar", name: "鳥貴族", categoryId: null },
-];
-const catalog = { categories, breakdowns, stores };
+const catalog = { categories, breakdowns };
 
-test("aliases map back to real IDs and breakdowns follow their category", () => {
-  assert.deepEqual(resolveAliasedSuggestion('{"category":"c1","breakdown":"b1","store":"s1"}', categories, breakdowns, stores),
-    { categoryId: "food", breakdownId: "lunch", storeId: "lawson" });
-  // 内訳だけでも親カテゴリを補う
-  assert.deepEqual(resolveAliasedSuggestion('答え: {"category":null,"breakdown":"b2","store":null}', categories, breakdowns, stores),
-    { categoryId: "fun", breakdownId: "drink" });
-  // カテゴリと食い違う内訳は捨てる
-  assert.deepEqual(resolveAliasedSuggestion('{"category":"c1","breakdown":"b2","store":null}', categories, breakdowns, stores),
-    { categoryId: "food" });
-  // 店舗のカテゴリで補う
-  assert.deepEqual(resolveAliasedSuggestion('{"category":null,"breakdown":null,"store":"s1"}', categories, breakdowns, stores),
-    { categoryId: "food", storeId: "lawson" });
+test("names map back to real IDs and breakdowns are searched only in the chosen category", () => {
+  assert.deepEqual(resolveNamedSuggestion("食費|外食", categories, breakdowns),
+    { categoryId: "food", breakdownId: "lunch" });
+  // 同名の内訳が別カテゴリにあっても、選んだカテゴリ側を使う
+  assert.deepEqual(resolveNamedSuggestion("交際費|外食", categories, breakdowns),
+    { categoryId: "fun", breakdownId: "fun-out" });
+  // 全角区切り・括弧・前置きの行・余計な空白を許す
+  assert.deepEqual(resolveNamedSuggestion("答えます\n「食費」｜ 食料品 。", categories, breakdowns),
+    { categoryId: "food", breakdownId: "grocery" });
+  // 内訳なし
+  assert.deepEqual(resolveNamedSuggestion("日用品|なし", categories, breakdowns), { categoryId: "daily" });
+  // 別カテゴリの内訳名は捨てる
+  assert.deepEqual(resolveNamedSuggestion("日用品|飲み会", categories, breakdowns), { categoryId: "daily" });
+  // 一意な部分一致は許す
+  assert.deepEqual(resolveNamedSuggestion("食費カテゴリ|食料", categories, breakdowns),
+    { categoryId: "food", breakdownId: "grocery" });
 });
 
-test("unknown, out-of-range, malformed or raw-ID answers are ignored", () => {
-  for (const raw of [
-    "", "null", "{broken", '{"category":"c9","breakdown":"b0","store":"s3"}',
-    '{"category":"food","breakdown":"lunch","store":"lawson"}', '{"category":"c+1"}', '{"category":"c1.0"}',
-  ]) {
-    assert.equal(resolveAliasedSuggestion(raw, categories, breakdowns, stores), null, raw);
+test("unknown, empty, ambiguous or malformed answers are ignored", () => {
+  for (const raw of ["", "食費", "なし|なし", "|外食", "交通費|電車", "food|lunch", "費|外食"]) {
+    assert.equal(resolveNamedSuggestion(raw, categories, breakdowns), null, raw);
   }
-  assert.equal(resolveAliasedSuggestion('{"category":"c1"}', [], [], []), null);
+  assert.equal(resolveNamedSuggestion("食費|外食", [], []), null);
 });
 
-test("suggestions replace local guesses but never manual picks", () => {
-  const draft = { token: "t1", categoryId: "food", breakdownId: "lunch" };
-  const reply = { available: true, categoryId: "fun", breakdownId: "drink", storeId: "bar" };
+test("suggestions replace dictionary guesses but never manual or literal picks", () => {
+  const draft = { token: "t1", categoryId: "food", breakdownId: "lunch", storeId: "lawson" };
+  const reply = { available: true, categoryId: "fun", breakdownId: "drink" };
   assert.deepEqual(mergeWatchSuggestion(draft, "t1", reply, new Set(), catalog),
-    { token: "t1", categoryId: "fun", breakdownId: "drink", storeId: "bar" });
-  assert.deepEqual(mergeWatchSuggestion(draft, "t1", reply, new Set(["category"]), catalog),
-    { token: "t1", categoryId: "food", breakdownId: "lunch", storeId: "bar" });
-  // 内訳を手で選んだら親カテゴリも固定
-  assert.deepEqual(mergeWatchSuggestion(draft, "t1", reply, new Set(["breakdown"]), catalog),
-    { token: "t1", categoryId: "food", breakdownId: "lunch", storeId: "bar" });
-  assert.deepEqual(mergeWatchSuggestion({ token: "t1", storeId: "lawson" }, "t1", reply, new Set(["store"]), catalog),
-    { token: "t1", storeId: "lawson", categoryId: "fun", breakdownId: "drink" });
+    { token: "t1", categoryId: "fun", breakdownId: "drink", storeId: "lawson" });
+  assert.deepEqual(mergeWatchSuggestion(draft, "t1", reply, new Set(["category"]), catalog), draft);
+  // 内訳を確定したら親カテゴリも固定
+  assert.deepEqual(mergeWatchSuggestion(draft, "t1", reply, new Set(["breakdown"]), catalog), draft);
 });
 
-test("an AI store suggestion replaces an unconfirmed new store name", () => {
+test("AI replies never touch the store or a new store name", () => {
   const draft = { token: "t1", categoryId: "food", newStoreName: "はなまる" };
-  assert.deepEqual(mergeWatchSuggestion(draft, "t1", { available: true, storeId: "bar" }, new Set(), catalog),
-    { token: "t1", categoryId: "food", storeId: "bar" });
-  assert.deepEqual(mergeWatchSuggestion(draft, "t1", { available: true, storeId: "bar" }, new Set(["store"]), catalog), draft);
+  const reply = { available: true, categoryId: "food", storeId: "bar" } as Record<string, unknown>;
+  assert.deepEqual(mergeWatchSuggestion(draft, "t1", reply, new Set(), catalog), draft);
 });
 
 test("category change without a matching breakdown clears the old breakdown", () => {
@@ -78,5 +73,5 @@ test("stale, timed-out, unavailable or foreign replies leave the draft unchanged
   assert.deepEqual(mergeWatchSuggestion(draft, "t2", { available: false, categoryId: "fun" }, new Set(), catalog), draft);
   assert.deepEqual(mergeWatchSuggestion(draft, "t2", {}, new Set(), catalog), draft);
   assert.deepEqual(mergeWatchSuggestion(draft, "t2",
-    { available: true, categoryId: "other-household", breakdownId: "drink", storeId: 7 }, new Set(), catalog), draft);
+    { available: true, categoryId: "other-household", breakdownId: "drink" }, new Set(), catalog), draft);
 });

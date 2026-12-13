@@ -6,6 +6,8 @@ import FoundationModels
 
 // iPhone側のApple Intelligence（オンデバイス）でWatchの発話を分類する。
 // 発話は保存・記録しない。返すのは直近にWatchへ連携したマスタのIDだけ。
+// 小さなモデルでも迷わないよう、記号ではなく名前で選ばせ、店舗は推測しない
+// （固有名詞の推測は誤りやすいため、店舗はWatchの名前一致だけで決める）。
 private struct PublishedCatalog: Decodable {
     struct Item: Decodable {
         let id: String
@@ -15,20 +17,13 @@ private struct PublishedCatalog: Decodable {
     let scope: String
     let categories: [Item]
     let breakdowns: [Item]?
-    let stores: [Item]?
-}
-
-private struct AliasedResult: Decodable {
-    let category: String?
-    let breakdown: String?
-    let store: String?
 }
 
 @objc(NanboWatchAI)
 public final class NanboWatchAI: NSObject {
-    static let maxCategories = 40
-    static let maxBreakdowns = 120
-    static let maxStores = 120
+    // lib/watchSession.ts の WATCH_CATALOG_LIMITS と揃える。
+    static let maxCategories = 50
+    static let maxBreakdowns = 150
 
     @objc(classifyText:scope:catalog:reply:)
     public static func classify(text: String, scope: String, catalog: String,
@@ -60,81 +55,94 @@ public final class NanboWatchAI: NSObject {
     }
 
     private static func clip(_ name: String) -> String {
-        String(name.replacingOccurrences(of: "\n", with: " ").prefix(30))
+        String(name.replacingOccurrences(of: "\n", with: " ")
+            .replacingOccurrences(of: "|", with: " ").prefix(20))
+    }
+
+    private static func normalize(_ value: String) -> String {
+        var text = value.precomposedStringWithCompatibilityMapping
+        for mark in ["「", "」", "\"", "'", "『", "』", "。", "*"] {
+            text = text.replacingOccurrences(of: mark, with: "")
+        }
+        return text.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
     }
 
     #if canImport(FoundationModels)
     @available(iOS 26.0, *)
     private static func run(_ text: String, _ catalog: PublishedCatalog) async -> NSDictionary? {
         let categories = Array(catalog.categories.prefix(maxCategories))
-        let categoryAlias = Dictionary(uniqueKeysWithValues: categories.enumerated().map { ($1.id, "c\($0 + 1)") })
+        let ids = Set(categories.map(\.id))
         let breakdowns = Array((catalog.breakdowns ?? [])
-            .filter { categoryAlias[$0.categoryId ?? ""] != nil }
+            .filter { ids.contains($0.categoryId ?? "") }
             .prefix(maxBreakdowns))
-        let stores = Array((catalog.stores ?? []).prefix(maxStores))
 
-        let categoriesText = categories.enumerated()
-            .map { "c\($0 + 1)=\(clip($1.name))" }.joined(separator: ", ")
-        let breakdownsText = breakdowns.enumerated()
-            .map { "b\($0 + 1)=\(clip($1.name))(\(categoryAlias[$1.categoryId ?? ""] ?? ""))" }
-            .joined(separator: ", ")
-        let storesText = stores.enumerated()
-            .map { "s\($0 + 1)=\(clip($1.name))" }.joined(separator: ", ")
+        // 金額は分類の手がかりにならず、モデルを迷わせるので外す。
+        let utterance = text.replacingOccurrences(of: #"[0-9０-９,，]+\s*円?"#, with: " ",
+                                                  options: .regularExpression)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !utterance.isEmpty else { return nil }
+
+        let lines = categories.map { cat -> String in
+            let names = breakdowns.filter { $0.categoryId == cat.id }.map { clip($0.name) }
+            return names.isEmpty ? "- \(clip(cat.name))" : "- \(clip(cat.name))（\(names.joined(separator: "、"))）"
+        }.joined(separator: "\n")
 
         let instructions = """
-        あなたは日本の家計簿アプリの支出分類アシスタントです。
-        発話の内容から、候補の記号の中で最も適切なカテゴリ・内訳・店舗を一つずつ選びます。
-        候補にない記号は作らず、自信がない項目は null にします。
-        内訳は選んだカテゴリに属するもの（括弧内のカテゴリ記号が一致するもの）だけを選びます。
-        出力はJSONオブジェクト1行のみ: {"category":"c1"または null,"breakdown":"b1"または null,"store":"s1"または null}
+        あなたは日本の家計簿アプリで、支出を分類する係です。
+        発話（何にお金を使ったか）を読み、候補の中から最も合うカテゴリを1つ選び、
+        そのカテゴリの括弧内にある内訳から最も合うものを1つ選びます。
+        名前は候補の表記どおりに書き写します。合う内訳がなければ「なし」と書きます。
+        どのカテゴリにも当てはまらないときは「なし|なし」と書きます。
+        出力は「カテゴリ名|内訳名」の1行だけで、説明は書きません。
+        例: 候補「- 食費（食料品、外食、カフェ）」「- 日用品」、発話「焼肉」→ 食費|外食
+        例: 同じ候補で、発話「スーパーで野菜」→ 食費|食料品
+        例: 同じ候補で、発話「洗剤」→ 日用品|なし
         """
         let prompt = """
-        発話: \(text)
-        カテゴリ: \(categoriesText)
-        内訳: \(breakdownsText.isEmpty ? "なし" : breakdownsText)
-        店舗: \(storesText.isEmpty ? "なし" : storesText)
+        候補:
+        \(lines)
+
+        発話: \(utterance)
         """
 
         do {
             let session = LanguageModelSession(instructions: instructions)
-            let response = try await session.respond(to: prompt)
-            return resolve(response.content, categories: categories, breakdowns: breakdowns, stores: stores)
+            let response = try await session.respond(to: prompt, options: GenerationOptions(sampling: .greedy))
+            return resolve(response.content, categories: categories, breakdowns: breakdowns)
         } catch {
             return nil
         }
     }
     #endif
 
-    // 記号を元のIDへ戻し、内訳とカテゴリの整合を取る。lib/watchSuggestion.ts と同じ規則。
+    // 名前を元のIDへ戻し、内訳とカテゴリの整合を取る。lib/watchSuggestion.ts と同じ規則。
     private static func resolve(_ raw: String, categories: [PublishedCatalog.Item],
-                                breakdowns: [PublishedCatalog.Item],
-                                stores: [PublishedCatalog.Item]) -> NSDictionary? {
-        guard let start = raw.firstIndex(of: "{"), let end = raw.lastIndex(of: "}"), start <= end,
-              let decoded = try? JSONDecoder().decode(AliasedResult.self, from: Data(raw[start...end].utf8)) else {
-            return nil
+                                breakdowns: [PublishedCatalog.Item]) -> NSDictionary? {
+        guard let line = raw.split(whereSeparator: \.isNewline)
+            .map({ $0.trimmingCharacters(in: .whitespaces) })
+            .first(where: { $0.contains("|") || $0.contains("｜") }) else { return nil }
+        let parts = line.replacingOccurrences(of: "｜", with: "|")
+            .split(separator: "|", maxSplits: 1, omittingEmptySubsequences: false)
+            .map { normalize(String($0)) }
+        guard parts.count == 2 else { return nil }
+
+        func pick(_ answer: String, _ items: [PublishedCatalog.Item]) -> PublishedCatalog.Item? {
+            guard !answer.isEmpty, answer != "なし" else { return nil }
+            let exact = items.filter { normalize(clip($0.name)) == answer }
+            if let first = exact.first { return first }
+            let partial = items.filter {
+                let name = normalize(clip($0.name))
+                return !name.isEmpty && (answer.contains(name) || name.contains(answer))
+            }
+            return partial.count == 1 ? partial.first : nil
         }
-        func pick(_ alias: String?, _ prefix: String, _ items: [PublishedCatalog.Item]) -> PublishedCatalog.Item? {
-            guard let alias, alias.hasPrefix(prefix) else { return nil }
-            let digits = alias.dropFirst(prefix.count)
-            guard !digits.isEmpty, digits.allSatisfy({ $0.isASCII && $0.isNumber }),
-                  let n = Int(digits), n >= 1, n <= items.count else { return nil }
-            return items[n - 1]
+        // モデルは動いたが当てはまる候補が無かった。Watchには「該当なし」と伝える。
+        guard let category = pick(parts[0], categories) else {
+            return NSDictionary(dictionary: ["available": true])
         }
-        var category = pick(decoded.category, "c", categories)
-        var breakdown = pick(decoded.breakdown, "b", breakdowns)
-        let store = pick(decoded.store, "s", stores)
-        if category == nil, let parent = breakdown?.categoryId {
-            category = categories.first { $0.id == parent }
-        }
-        if let bd = breakdown, bd.categoryId != category?.id { breakdown = nil }
-        if category == nil, let parent = store?.categoryId {
-            category = categories.first { $0.id == parent }
-        }
-        guard category != nil || store != nil else { return nil }
-        let result: NSMutableDictionary = ["available": true]
-        if let category { result["categoryId"] = category.id }
+        let breakdown = pick(parts[1], breakdowns.filter { $0.categoryId == category.id })
+        let result: NSMutableDictionary = ["available": true, "categoryId": category.id]
         if let breakdown { result["breakdownId"] = breakdown.id }
-        if let store { result["storeId"] = store.id }
         return result
     }
 }

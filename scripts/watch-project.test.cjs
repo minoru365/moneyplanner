@@ -78,6 +78,27 @@ test("iPhone answers AI suggestions only for the current signed-in scope, withou
   assert.match(ai, /decoded\.scope == scope/);
   assert.match(ai, /if #available\(iOS 26\.0, \*\)/);
   assert.doesNotMatch(ai, /URLSession|print\(|NSLog|os_log|Logger|write\(to/);
+  // 名前で選ばせ、店舗はAIで推測しない。上限はWatchへ送るマスタの上限と揃える。
+  assert.doesNotMatch(ai, /storeId|"c\\\(/);
+  assert.match(ai, /GenerationOptions\(sampling: \.greedy\)/);
+  assert.match(ai, /maxCategories = 50/);
+  assert.match(ai, /maxBreakdowns = 150/);
+  const watch = require("node:fs").readFileSync("native/watch/NanboWatch.swift", "utf8");
+  const merge = watch.split("func applySuggestion(")[1].split("func storeLabel(")[0];
+  assert.doesNotMatch(merge, /storeId|next\.store/);
+  assert.match(watch, /touched = draft\?\.literal \?\? \[\]/);
+});
+
+test("amount keypad and confirm rows use fixed-height styles that scale to every Watch size", () => {
+  const watch = require("node:fs").readFileSync("native/watch/NanboWatch.swift", "utf8");
+  const pad = watch.split("struct AmountPad: View")[1].split("struct ManualFlow")[0];
+  assert.doesNotMatch(pad, /minHeight: 26\)/);
+  assert.match(pad, /\.buttonStyle\(PadKey\(/);
+  assert.match(watch, /minHeight: ScreenFit\.key, maxHeight: ScreenFit\.key/);
+  assert.match(watch, /minHeight: ScreenFit\.row, maxHeight: ScreenFit\.row/);
+  assert.match(watch, /WKInterfaceDevice\.current\(\)\.screenBounds\.height/);
+  const confirm = watch.split("private func confirm(")[1].split("private var queue")[0];
+  assert.equal(confirm.match(/\.buttonStyle\(CompactRow\(/g).length, 5);
 });
 
 test("Watch configuration is opt-in and creates one embedded, separate watchOS app", () => {

@@ -1,5 +1,6 @@
 import SwiftUI
 import WatchConnectivity
+import WatchKit
 
 @main
 struct NanboWatchApp: App {
@@ -415,6 +416,8 @@ private struct Draft {
     var newStoreName: String?
     var replacing = false
     var rev = 0
+    // 発話に名前がそのまま含まれていた項目。AIの推測で上書きしない。
+    var literal: Set<String> = []
 
     init(amount: Int, catalog: Catalog) {
         token = "watch-" + UUID().uuidString
@@ -466,10 +469,11 @@ private struct Draft {
         var matchedStore: StoreOption?
         var matchedCategory: Category?
         var matchedBreakdown: Breakdown?
+        var literalFields: Set<String> = []
 
         if !normalized.isEmpty {
             let storeHits = longestMatches(normalized, items: catalog.stores, name: \.name)
-            if storeHits.count == 1 { matchedStore = storeHits.first }
+            if storeHits.count == 1 { matchedStore = storeHits.first; literalFields.insert("store") }
 
             let exactCat = options.filter { normalizeKeyword($0.name) == normalized }
             if exactCat.count == 1 {
@@ -478,6 +482,7 @@ private struct Draft {
                 let partialCat = longestMatches(normalized, items: options, name: \.name)
                 if partialCat.count == 1 { matchedCategory = partialCat.first }
             }
+            if matchedCategory != nil { literalFields.insert("category") }
 
             let validCatIds = Set(options.map(\.id))
             let validBreakdowns = catalog.breakdowns.filter { validCatIds.contains($0.categoryId) }
@@ -516,6 +521,7 @@ private struct Draft {
                 let directHits = breakdownHits.filter { $0.categoryId == resolvedCat.id }
                 if directHits.count == 1 {
                     matchedBreakdown = directHits.first
+                    literalFields.insert("breakdown")
                 } else if let rule = matchedRule {
                     for name in rule.breakdownNames {
                         let hits = catBreakdowns.filter { normalizeKeyword($0.name) == normalizeKeyword(name) }
@@ -529,6 +535,7 @@ private struct Draft {
         category = matchedCategory
         breakdown = matchedBreakdown
         store = matchedStore
+        literal = literalFields
     }
 }
 
@@ -559,27 +566,31 @@ private struct AmountPad: View {
         Int(digits).flatMap { (1...100_000_000).contains($0) ? $0 : nil }
     }
 
+    // 標準ボタンは余白が大きく4段が画面に収まらないため、高さを画面に合わせた自前のキーにする。
     var body: some View {
-        VStack(spacing: 4) {
-            Text(title).font(.caption2).foregroundStyle(.secondary)
+        VStack(spacing: 3) {
+            Text(title).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
             Text("¥\((Int(digits) ?? 0).formatted(.number.locale(Locale(identifier: "ja_JP"))))")
-                .font(.title3.bold()).monospacedDigit().lineLimit(1).minimumScaleFactor(0.6)
+                .font(.headline).monospacedDigit().lineLimit(1).minimumScaleFactor(0.6)
                 .accessibilityLabel("金額 \(Int(digits) ?? 0)円")
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 4), count: 3), spacing: 4) {
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 3), count: 3), spacing: 3) {
                 ForEach(["1", "2", "3", "4", "5", "6", "7", "8", "9"], id: \.self) { key($0) }
                 Button {
                     if !digits.isEmpty { digits.removeLast() }
                 } label: {
-                    Image(systemName: "delete.left").frame(maxWidth: .infinity, minHeight: 26)
+                    Image(systemName: "delete.left").font(.footnote)
                 }
+                .buttonStyle(PadKey())
                 .accessibilityLabel("1文字消す")
                 key("0")
                 Button {
                     if let value { onNext(value) }
                 } label: {
-                    Text("次へ").font(.caption.bold()).frame(maxWidth: .infinity, minHeight: 26)
+                    Text("次へ").font(.footnote.bold()).foregroundStyle(.black)
                 }
-                .tint(.cyan).disabled(value == nil)
+                .buttonStyle(PadKey(fill: .cyan))
+                .disabled(value == nil)
+                .opacity(value == nil ? 0.4 : 1)
             }
         }
     }
@@ -589,8 +600,46 @@ private struct AmountPad: View {
             guard digits.count < 9, !(digits.isEmpty && digit == "0") else { return }
             digits += digit
         } label: {
-            Text(digit).font(.body.bold()).frame(maxWidth: .infinity, minHeight: 26)
+            Text(digit).font(.body.bold()).monospacedDigit()
         }
+        .buttonStyle(PadKey())
+    }
+}
+
+// 全サイズのWatchで1画面に収めるため、キーと行の高さを画面の高さから決める。
+// 高さ: 40mm 197pt / 41mm 215pt / 44mm 224pt / 45mm 242pt / 46mm 248pt / 49mm 251pt。
+// キー: シート見出し約34 + 見出し13 + 金額22 + 間隔15 ≒ 90pt を除いた残りを4段で割る（40mm 26.75pt 〜 49mm 40pt）。
+// 行: 確認画面の固定部分（見出し・金額・推測の出どころ・間隔）約108ptを除き4行で割る（28〜36pt）。
+private enum ScreenFit {
+    static let height = WKInterfaceDevice.current().screenBounds.height
+    static let key: CGFloat = min(40, max(24, (height - 90) / 4))
+    static let row: CGFloat = min(36, max(28, (height - 108) / 4))
+}
+
+private struct PadKey: ButtonStyle {
+    var fill: Color = Color.white.opacity(0.18)
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .frame(maxWidth: .infinity, minHeight: ScreenFit.key, maxHeight: ScreenFit.key)
+            .background(fill.opacity(configuration.isPressed ? 0.5 : 1), in: RoundedRectangle(cornerRadius: 6))
+            .contentShape(Rectangle())
+    }
+}
+
+// 確認画面の行。標準ボタンより低く、1画面に収まりやすくする。
+private struct CompactRow: ButtonStyle {
+    var fill: Color = Color.white.opacity(0.15)
+    var text: Color = .white
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.footnote).lineLimit(1).minimumScaleFactor(0.8)
+            .foregroundStyle(text)
+            .padding(.horizontal, 8)
+            .frame(maxWidth: .infinity, minHeight: ScreenFit.row, maxHeight: ScreenFit.row)
+            .background(fill.opacity(configuration.isPressed ? 0.5 : 1), in: RoundedRectangle(cornerRadius: 8))
+            .contentShape(Rectangle())
     }
 }
 
@@ -686,10 +735,12 @@ private struct ExpenseView: View {
     @State private var confirmingPurge = false
     @State private var aiToken: String?
     @State private var touched: Set<String> = []
+    @State private var guessNote = ""
 
     private func resetTransient() {
         draft = nil
         aiToken = nil
+        guessNote = ""
         choosingCategory = false
         choosingBreakdown = false
         choosingStore = false
@@ -745,8 +796,9 @@ private struct ExpenseView: View {
             let numeric = raw.range(of: #"^[0-9０-９,，]+$"#, options: .regularExpression) != nil
             draft = Draft(numeric ? raw + "円" : raw, catalog)
             notice = draft == nil ? "金額を一つ入力してください" : ""
-            touched = []
+            touched = draft?.literal ?? []
             aiToken = nil
+            guessNote = ""
             // 数字だけの入力は推測材料がないので問い合わせない。
             if let item = draft, !numeric {
                 let token = item.token
@@ -754,9 +806,15 @@ private struct ExpenseView: View {
                     applySuggestion(reply, token: token, catalog: catalog)
                 }) {
                     aiToken = token
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 5) {
-                        if aiToken == token { aiToken = nil }
+                    // 初回はモデルの読み込みで時間がかかるため、長めに待つ。
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 10) {
+                        if aiToken == token {
+                            aiToken = nil
+                            guessNote = "AIの応答なし（名前の一致で推測）"
+                        }
                     }
+                } else {
+                    guessNote = "iPhone未接続（名前の一致で推測）"
                 }
             }
         }
@@ -775,6 +833,7 @@ private struct ExpenseView: View {
             ManualFlow(catalog: catalog) { result in
                 touched = ["category", "breakdown", "store"]
                 aiToken = nil
+                guessNote = ""
                 draft = result
                 manualEntry = false
             }
@@ -793,109 +852,124 @@ private struct ExpenseView: View {
 
     @ViewBuilder
     private func confirm(_ item: Draft, _ catalog: Catalog) -> some View {
-        Text("支出 · \(item.account)").font(.caption)
-        Button { editingAmount = true } label: {
-            HStack(spacing: 4) {
-                price(item.amount)
-                Image(systemName: "pencil").font(.caption).foregroundStyle(.cyan)
-            }
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel("金額 \(item.amount)円、タップで修正")
-        .sheet(isPresented: $editingAmount) {
-            ScrollView {
-                AmountPad(title: "金額を修正", initial: item.amount) { value in
-                    draft?.amount = value
-                    editingAmount = false
+        // どのWatchでも保存まで1画面に収まりやすいよう、行の高さを画面に合わせて詰める（ScreenFit）。
+        VStack(spacing: 4) {
+            Text("\(item.account) · \(item.date.suffix(5).replacingOccurrences(of: "-", with: "/"))")
+                .font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+            Button { editingAmount = true } label: {
+                HStack(spacing: 4) {
+                    price(item.amount)
+                    Image(systemName: "pencil").font(.caption).foregroundStyle(.cyan)
                 }
             }
-        }
-        Text(item.date).font(.caption2).foregroundStyle(.secondary)
-        if aiToken == item.token {
-            Text("AIで推測中…").font(.caption2).foregroundStyle(.secondary)
-        }
-        Button(item.category?.name ?? "カテゴリを選択") { choosingCategory = true }
-            .sheet(isPresented: $choosingCategory) {
-                List(catalog.categories, id: \.id) { category in
-                    Button(category.name) {
-                        touched.insert("category")
-                        draft?.category = category
-                        if draft?.breakdown?.categoryId != category.id {
-                            draft?.breakdown = nil
-                        }
-                        choosingCategory = false
+            .buttonStyle(.plain)
+            .accessibilityLabel("金額 \(item.amount)円、タップで修正")
+            .sheet(isPresented: $editingAmount) {
+                ScrollView {
+                    AmountPad(title: "金額を修正", initial: item.amount) { value in
+                        draft?.amount = value
+                        editingAmount = false
                     }
                 }
             }
-        if let cat = item.category {
-            let catBreakdowns = catalog.breakdowns.filter { $0.categoryId == cat.id }
-            if !catBreakdowns.isEmpty {
-                Button("内訳: \(item.breakdown?.name ?? "なし")") { choosingBreakdown = true }
-                    .sheet(isPresented: $choosingBreakdown) {
-                        List {
-                            Button("なし") {
-                                touched.formUnion(["category", "breakdown"])
+            if aiToken == item.token {
+                Text("AIで推測中…").font(.caption2).foregroundStyle(.secondary)
+            } else if !guessNote.isEmpty {
+                Text(guessNote).font(.caption2).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.8)
+            }
+            Button(item.category?.name ?? "カテゴリを選択") { choosingCategory = true }
+                .buttonStyle(CompactRow())
+                .sheet(isPresented: $choosingCategory) {
+                    List(catalog.categories, id: \.id) { category in
+                        Button(category.name) {
+                            touched.insert("category")
+                            draft?.category = category
+                            if draft?.breakdown?.categoryId != category.id {
                                 draft?.breakdown = nil
-                                choosingBreakdown = false
                             }
-                            ForEach(catBreakdowns, id: \.id) { bd in
-                                Button(bd.name) {
+                            choosingCategory = false
+                        }
+                    }
+                }
+            if let cat = item.category {
+                let catBreakdowns = catalog.breakdowns.filter { $0.categoryId == cat.id }
+                if !catBreakdowns.isEmpty {
+                    Button("内訳: \(item.breakdown?.name ?? "なし")") { choosingBreakdown = true }
+                        .buttonStyle(CompactRow())
+                        .sheet(isPresented: $choosingBreakdown) {
+                            List {
+                                Button("なし") {
                                     touched.formUnion(["category", "breakdown"])
-                                    draft?.breakdown = bd
+                                    draft?.breakdown = nil
                                     choosingBreakdown = false
+                                }
+                                ForEach(catBreakdowns, id: \.id) { bd in
+                                    Button(bd.name) {
+                                        touched.formUnion(["category", "breakdown"])
+                                        draft?.breakdown = bd
+                                        choosingBreakdown = false
+                                    }
                                 }
                             }
                         }
-                    }
+                }
             }
-        }
-        Button(storeLabel(item)) { storeError = ""; choosingStore = true }
-            .sheet(isPresented: $choosingStore) {
-                List {
-                    TextFieldLink(prompt: Text("店舗名（\(storeNameMax)文字以内）")) {
-                        Label("新しい店舗を入力", systemImage: "plus").foregroundStyle(.cyan)
-                    } onSubmit: { raw in
-                        guard !raw.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
-                        if let choice = storeChoice(raw, catalog) {
-                            touched.insert("store")
-                            draft?.store = choice.store
-                            draft?.newStoreName = choice.newName
-                            choosingStore = false
-                        } else {
-                            storeError = "店舗名を確認してください（\(storeNameMax)文字以内、一部の絵文字は使えません）"
+            Button(storeLabel(item)) { storeError = ""; choosingStore = true }
+                .buttonStyle(CompactRow())
+                .sheet(isPresented: $choosingStore) {
+                    List {
+                        TextFieldLink(prompt: Text("店舗名（\(storeNameMax)文字以内）")) {
+                            Label("新しい店舗を入力", systemImage: "plus").foregroundStyle(.cyan)
+                        } onSubmit: { raw in
+                            guard !raw.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+                            if let choice = storeChoice(raw, catalog) {
+                                touched.insert("store")
+                                draft?.store = choice.store
+                                draft?.newStoreName = choice.newName
+                                choosingStore = false
+                            } else {
+                                storeError = "店舗名を確認してください（\(storeNameMax)文字以内、一部の絵文字は使えません）"
+                            }
                         }
-                    }
-                    if !storeError.isEmpty { Text(storeError).font(.caption2).foregroundStyle(.yellow) }
-                    Button("なし") {
-                        touched.insert("store")
-                        draft?.store = nil
-                        draft?.newStoreName = nil
-                        choosingStore = false
-                    }
-                    ForEach(catalog.stores, id: \.id) { st in
-                        Button(st.name) {
+                        if !storeError.isEmpty { Text(storeError).font(.caption2).foregroundStyle(.yellow) }
+                        Button("なし") {
                             touched.insert("store")
-                            draft?.store = st
+                            draft?.store = nil
                             draft?.newStoreName = nil
                             choosingStore = false
                         }
+                        ForEach(catalog.stores, id: \.id) { st in
+                            Button(st.name) {
+                                touched.insert("store")
+                                draft?.store = st
+                                draft?.newStoreName = nil
+                                choosingStore = false
+                            }
+                        }
                     }
                 }
+            HStack(spacing: 4) {
+                Button("取消") { draft = nil; aiToken = nil; guessNote = "" }
+                    .buttonStyle(CompactRow())
+                Button("保存") {
+                    guard draft?.token == item.token, let category = item.category else { return }
+                    let row = Entry(token: item.token, date: item.date, account: item.account,
+                                    amount: item.amount, category: category,
+                                    breakdown: item.breakdown, store: item.store,
+                                    newStoreName: item.store == nil ? item.newStoreName : nil,
+                                    rev: item.rev == 0 ? nil : item.rev)
+                    if store.save(row, scope: item.scope, replacing: item.replacing) {
+                        draft = nil
+                        aiToken = nil
+                        guessNote = ""
+                        notice = item.replacing ? "選び直して保存しました" : "Watchに保存しました"
+                    }
+                }
+                .buttonStyle(CompactRow(fill: .cyan, text: .black))
+                .disabled(item.category == nil)
+                .opacity(item.category == nil ? 0.4 : 1)
             }
-        Button("保存") {
-            guard draft?.token == item.token, let category = item.category else { return }
-            let row = Entry(token: item.token, date: item.date, account: item.account,
-                            amount: item.amount, category: category,
-                            breakdown: item.breakdown, store: item.store,
-                            newStoreName: item.store == nil ? item.newStoreName : nil,
-                            rev: item.rev == 0 ? nil : item.rev)
-            if store.save(row, scope: item.scope, replacing: item.replacing) {
-                draft = nil
-                aiToken = nil
-                notice = item.replacing ? "選び直して保存しました" : "Watchに保存しました"
-            }
-        }.tint(.cyan).disabled(item.category == nil)
-        Button("取消") { draft = nil; aiToken = nil }
+        }
     }
 
     private var queue: some View {
@@ -914,6 +988,7 @@ private struct ExpenseView: View {
                                         showingQueue = false
                                         touched = []
                                         aiToken = nil
+                                        guessNote = ""
                                         notice = ""
                                         draft = Draft(repick: row, catalog: catalog)
                                     }
@@ -969,10 +1044,14 @@ private struct ExpenseView: View {
     private func applySuggestion(_ reply: [String: Any], token: String, catalog: Catalog) {
         guard aiToken == token, var next = draft, next.token == token else { return }
         aiToken = nil
-        guard reply["available"] as? Bool == true else { return }
+        guard reply["available"] as? Bool == true else {
+            guessNote = "AIを使えません（名前の一致で推測）"
+            return
+        }
+        // 店舗はAIでは推測しない（名前の一致だけで決める）。
         let category = (reply["categoryId"] as? String).flatMap { id in catalog.categories.first { $0.id == id } }
+        guessNote = category == nil ? "AI: 当てはまる候補なし" : "AIで推測"
         let breakdown = (reply["breakdownId"] as? String).flatMap { id in catalog.breakdowns.first { $0.id == id } }
-        let shop = (reply["storeId"] as? String).flatMap { id in catalog.stores.first { $0.id == id } }
         let categoryLocked = touched.contains("category") || touched.contains("breakdown")
         if !categoryLocked, let category, category != next.category {
             next.category = category
@@ -980,10 +1059,6 @@ private struct ExpenseView: View {
         }
         if !touched.contains("breakdown"), let breakdown, breakdown.categoryId == next.category?.id {
             next.breakdown = breakdown
-        }
-        if !touched.contains("store"), let shop {
-            next.store = shop
-            next.newStoreName = nil
         }
         draft = next
     }
@@ -1013,6 +1088,6 @@ private struct ExpenseView: View {
 
     private func price(_ amount: Int) -> some View {
         Text("¥\(amount.formatted(.number.locale(Locale(identifier: "ja_JP"))))")
-            .font(.title2.bold()).monospacedDigit().lineLimit(1).minimumScaleFactor(0.65)
+            .font(.title3.bold()).monospacedDigit().lineLimit(1).minimumScaleFactor(0.65)
     }
 }
