@@ -1,12 +1,52 @@
+import AppIntents
 import SwiftUI
 import WatchConnectivity
 import WatchKit
 
 @main
 struct NanboWatchApp: App {
-    @StateObject private var store = WatchStore()
+    init() {
+        NanboWatchShortcuts.updateAppShortcutParameters()
+    }
+
     var body: some Scene {
-        WindowGroup { ExpenseView(store: store) }
+        WindowGroup { ExpenseView(store: WatchStore.shared) }
+    }
+}
+
+struct RecordExpenseIntent: AppIntent {
+    static var title: LocalizedStringResource = "支出を記録"
+    static var description = IntentDescription("音声で支出を伝え、NANBOの確認画面を開きます。")
+    static var openAppWhenRun: Bool = true
+
+    @Parameter(title: "使った内容", requestValueDialog: IntentDialog("何に使いましたか？"))
+    var note: String
+
+    init() {}
+
+    static var parameterSummary: some ParameterSummary {
+        Summary("\(\.$note)を記録")
+    }
+
+    @MainActor
+    func perform() async throws -> some IntentResult {
+        WatchStore.shared.receiveSiriInput(note)
+        return .result()
+    }
+}
+
+struct NanboWatchShortcuts: AppShortcutsProvider {
+    static var appShortcuts: [AppShortcut] {
+        AppShortcut(
+            intent: RecordExpenseIntent(),
+            phrases: [
+                "\(.applicationName)で記録",
+                "\(.applicationName)で支出を記録",
+                "\(.applicationName)に記録",
+            ],
+            shortTitle: "支出を記録",
+            systemImageName: "yensign.circle"
+        )
     }
 }
 
@@ -113,9 +153,17 @@ private func storeChoice(_ raw: String, _ catalog: Catalog) -> (store: StoreOpti
     return (nil, name)
 }
 
-private final class WatchStore: NSObject, ObservableObject, WCSessionDelegate {
+fileprivate struct SiriPayload: Equatable {
+    let id = UUID()
+    let text: String
+}
+
+fileprivate final class WatchStore: NSObject, ObservableObject, WCSessionDelegate {
+    static let shared = WatchStore()
     @Published private var state = Snapshot()
     @Published private(set) var problem = ""
+    // Siriからの発話をメモリ上だけで一時保持する。保護ファイルや待機一覧には保存しない。
+    @Published private(set) var siriInput: SiriPayload?
     private var loaded = false
     var catalog: Catalog? { state.catalog }
     var pending: [Entry] { state.pending[catalog?.scope ?? ""] ?? [] }
@@ -131,13 +179,28 @@ private final class WatchStore: NSObject, ObservableObject, WCSessionDelegate {
     func reason(_ token: String) -> String? { state.reasons?[token] }
     private let file = URL.applicationSupportDirectory.appending(path: "expenses.json")
 
-    override init() {
+    private override init() {
         super.init()
         load()
         if WCSession.isSupported() {
             WCSession.default.delegate = self
             WCSession.default.activate()
         }
+    }
+
+    func receiveSiriInput(_ raw: String) {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        siriInput = SiriPayload(text: trimmed)
+    }
+
+    func consumeSiriInput() -> String? {
+        defer { siriInput = nil }
+        return siriInput?.text
+    }
+
+    func clearSiriInput() {
+        siriInput = nil
     }
 
     private func load() {
@@ -771,64 +834,70 @@ private struct ExpenseView: View {
         }
         .sheet(isPresented: $showingQueue) { queue }
         .privacySensitive()
+        .onAppear { applySiriInput() }
+        .onChange(of: store.siriInput) { _ in applySiriInput() }
         .onChange(of: store.catalog?.scope) { _ in
+            store.clearSiriInput()
             resetTransient()
             showingQueue = false
         }
         .onChange(of: phase) { value in
-            if value == .active { store.refresh(); store.publish() }
-            if value == .background { resetTransient() }
+            if value == .active {
+                store.refresh()
+                store.publish()
+                applySiriInput()
+            }
+            if value == .background {
+                store.clearSiriInput()
+                resetTransient()
+            }
+        }
+    }
+
+    private func applySiriInput() {
+        guard let raw = store.consumeSiriInput() else { return }
+        guard let catalog = store.catalog, !catalog.categories.isEmpty else { return }
+        resetTransient()
+        showingQueue = false
+        let numeric = raw.range(of: #"^[0-9０-９,，]+$"#, options: .regularExpression) != nil
+        draft = Draft(numeric ? raw + "円" : raw, catalog)
+        notice = draft == nil ? "金額を一つ伝えてください（例: ローソンで800円）" : ""
+        touched = draft?.literal ?? []
+        aiToken = nil
+        guessNote = ""
+        // 数字だけの入力は推測材料がないので問い合わせない。
+        if let item = draft, !numeric {
+            let token = item.token
+            if store.suggest(raw, completion: { reply in
+                applySuggestion(reply, token: token, catalog: catalog)
+            }) {
+                aiToken = token
+                // 初回はモデルの読み込みで時間がかかるため、長めに待つ。
+                DispatchQueue.main.asyncAfter(deadline: .now() + 10) {
+                    if aiToken == token {
+                        aiToken = nil
+                        guessNote = "AIの応答なし（名前の一致で推測）"
+                    }
+                }
+            } else {
+                guessNote = "iPhone未接続（名前の一致で推測）"
+            }
         }
     }
 
     @ViewBuilder
     private func home(_ catalog: Catalog) -> some View {
         if !notice.isEmpty { Text(notice).font(.caption) }
-        Text("何に使った？").font(.headline)
-        TextFieldLink(prompt: Text("例: ローソンで昼飯800円")) {
-            Label("音声で記録", systemImage: "mic.fill")
-                .font(.body.bold())
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 6)
-        } onSubmit: { value in
-            let raw = value.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard !raw.isEmpty else { return }
-            let numeric = raw.range(of: #"^[0-9０-９,，]+$"#, options: .regularExpression) != nil
-            draft = Draft(numeric ? raw + "円" : raw, catalog)
-            notice = draft == nil ? "金額を一つ入力してください" : ""
-            touched = draft?.literal ?? []
-            aiToken = nil
-            guessNote = ""
-            // 数字だけの入力は推測材料がないので問い合わせない。
-            if let item = draft, !numeric {
-                let token = item.token
-                if store.suggest(raw, completion: { reply in
-                    applySuggestion(reply, token: token, catalog: catalog)
-                }) {
-                    aiToken = token
-                    // 初回はモデルの読み込みで時間がかかるため、長めに待つ。
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 10) {
-                        if aiToken == token {
-                            aiToken = nil
-                            guessNote = "AIの応答なし（名前の一致で推測）"
-                        }
-                    }
-                } else {
-                    guessNote = "iPhone未接続（名前の一致で推測）"
-                }
-            }
-        }
-        .tint(.cyan)
-        .accessibilityLabel("音声で記録")
         Button {
             notice = ""
             manualEntry = true
         } label: {
-            Label("手入力", systemImage: "keyboard")
+            Label("手入力", systemImage: "plus.circle.fill")
                 .font(.body.bold())
                 .frame(maxWidth: .infinity)
-                .padding(.vertical, 4)
+                .padding(.vertical, 6)
         }
+        .tint(.cyan)
         .sheet(isPresented: $manualEntry) {
             ManualFlow(catalog: catalog) { result in
                 touched = ["category", "breakdown", "store"]
@@ -848,6 +917,11 @@ private struct ExpenseView: View {
         if !store.previous.isEmpty {
             Button("以前の記録 \(store.previous.count)件") { showingQueue = true }.font(.caption)
         }
+        SiriTipView(intent: RecordExpenseIntent())
+            .siriTipViewStyle(.dark)
+        Text("別名「なんぼ」でも呼べます")
+            .font(.caption2)
+            .foregroundStyle(.secondary)
     }
 
     @ViewBuilder

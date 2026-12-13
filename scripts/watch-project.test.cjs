@@ -1,7 +1,8 @@
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
 const xcode = require("xcode");
-const { configure } = require("../plugins/withNanboWatch");
+const withNanboWatch = require("../plugins/withNanboWatch");
+const { configure, alternativeAppNames, watchInfoPlist } = withNanboWatch;
 
 test("only the Watch TestFlight profile declares a companion signing target", () => {
   const { build } = require("../eas.json");
@@ -101,6 +102,53 @@ test("amount keypad and confirm rows use fixed-height styles that scale to every
   assert.equal(confirm.match(/\.buttonStyle\(CompactRow\(/g).length, 5);
 });
 
+test("Siri opens the Watch confirm screen without persisting speech, and home focuses on manual + Siri tip", async () => {
+  const watch = require("node:fs").readFileSync("native/watch/NanboWatch.swift", "utf8");
+  assert.match(watch, /import AppIntents/);
+  // AppIntent / AppShortcutsProvider はメタデータ抽出のため private にしない。
+  assert.match(watch, /^struct RecordExpenseIntent: AppIntent/m);
+  assert.match(watch, /^struct NanboWatchShortcuts: AppShortcutsProvider/m);
+  assert.match(watch, /static var openAppWhenRun: Bool = true/);
+  assert.match(watch, /requestValueDialog: IntentDialog\("何に使いましたか？"\)/);
+  assert.match(watch, /\\\(.applicationName\)で記録/);
+  // Siri 実行で直接保存せず、メモリ上の受け渡しから確認画面へ進み、背景移行や世帯切替で消去する。
+  const intent = watch.split("struct RecordExpenseIntent: AppIntent")[1].split("struct NanboWatchShortcuts")[0];
+  assert.doesNotMatch(intent, /save\(|persist\(|publish\(|UserDefaults|print\(|NSLog|Logger/);
+  assert.match(watch, /store\.clearSiriInput\(\)/);
+  // ホームからキーボード起動の音声入力を外し、手入力と Siri ガイドにする。
+  const home = watch.split("private func home(")[1].split("private func confirm(")[0];
+  assert.doesNotMatch(home, /TextFieldLink|音声で記録/);
+  assert.match(home, /Label\("手入力"/);
+  assert.match(home, /SiriTipView\(intent: RecordExpenseIntent\(\)\)/);
+  // Siri 用の代替名は上限3件以内で、iOS と watchOS の Info.plist に同じ内容を入れる。
+  assert.ok(alternativeAppNames.length >= 1 && alternativeAppNames.length <= 3);
+  const plist = watchInfoPlist();
+  assert.match(plist, /<key>CFBundleDevelopmentRegion<\/key>\s*<string>ja<\/string>/);
+  assert.match(plist, /<key>INAlternativeAppNames<\/key>/);
+  for (const item of alternativeAppNames) {
+    assert.ok(plist.includes(`<string>${item.INAlternativeAppName}</string>`));
+  }
+  const configured = withNanboWatch({ name: "NANBO", slug: "moneyplanner", ios: {} });
+  const infoMod = await configured.mods.ios.infoPlist({ modResults: {}, modRequest: {} });
+  assert.deepEqual(infoMod.modResults.INAlternativeAppNames, alternativeAppNames);
+
+  // iPhone側 Siri も iOS 16+ ガード付き・非永続・非ログ・確認画面前提で実装されていること。
+  const phoneSiri = require("node:fs").readFileSync("native/watch/NanboPhoneSiri.swift", "utf8");
+  assert.match(phoneSiri, /@objc\(NanboPhoneSiri\)/);
+  assert.match(phoneSiri, /@available\(iOS 16\.0, \*\)\r?\nstruct RecordExpensePhoneIntent: AppIntent/);
+  assert.match(phoneSiri, /@available\(iOS 16\.0, \*\)\r?\nstruct NanboPhoneShortcuts: AppShortcutsProvider/);
+  assert.match(phoneSiri, /static var openAppWhenRun: Bool = true/);
+  assert.match(phoneSiri, /requestValueDialog: IntentDialog\("何に使いましたか？"\)/);
+  assert.match(phoneSiri, /\\\(.applicationName\)で記録/);
+  assert.doesNotMatch(phoneSiri, /UserDefaults|FileManager|write\(to|print\(|NSLog|os_log|Logger/);
+  const siriBridge = require("node:fs").readFileSync("native/watch/NanboSiriBridge.m", "utf8");
+  assert.match(siriBridge, /@implementation NanboSiriBridge/);
+  assert.match(siriBridge, /RCT_EXPORT_METHOD\(consumePendingInput:/);
+  assert.match(siriBridge, /RCT_EXPORT_METHOD\(clearPendingInput\)/);
+  assert.match(siriBridge, /RCT_EXPORT_METHOD\(classifyInput:/);
+  assert.doesNotMatch(siriBridge, /NSLog|WCSession|updateApplicationContext/);
+});
+
 test("Watch configuration is opt-in and creates one embedded, separate watchOS app", () => {
   const config = require("../app.config");
   const app = { config: { ios: {}, plugins: [] } };
@@ -136,18 +184,29 @@ test("Watch configuration is opt-in and creates one embedded, separate watchOS a
     assert.equal(paths.some(p => p.includes("NanboWatch.swift")), target === watch);
     assert.equal(paths.some(p => p.includes("NanboWatchBridge.m")), target === host);
     assert.equal(paths.some(p => p.includes("NanboWatchAI.swift")), target === host);
+    assert.equal(paths.some(p => p.includes("NanboPhoneSiri.swift")), target === host);
+    assert.equal(paths.some(p => p.includes("NanboSiriBridge.m")), target === host);
   }
-  // FoundationModels is iOS 26+: the host must weak-link it so older iPhones still launch.
+  // FoundationModels (iOS 26+) and AppIntents (iOS 16+): weak-link so older iPhones still launch.
   const hostConfigs = objects.XCConfigurationList[host.buildConfigurationList].buildConfigurations;
   for (const { value } of hostConfigs) {
     const flags = [].concat(objects.XCBuildConfiguration[value].buildSettings.OTHER_LDFLAGS);
-    assert.equal(flags.filter(f => f === '"-weak_framework"').length, 1);
-    assert.equal(flags[flags.indexOf('"-weak_framework"') + 1], "FoundationModels");
+    for (const framework of ["FoundationModels", "AppIntents"]) {
+      const matches = flags.filter((f, i) => f === '"-weak_framework"' && flags[i + 1] === framework);
+      assert.equal(matches.length, 1);
+    }
   }
   const output = project.writeSync();
   assert.doesNotMatch(output, /NanboWatch.*= undefined;/);
   assert.match(output, /org\.example\.phone\.watchkitapp/);
   assert.match(output, /WKCompanionAppBundleIdentifier = "?org\.example\.phone/);
   assert.match(output, /WATCHOS_DEPLOYMENT_TARGET = 10.0/);
+  assert.match(output, /GENERATE_INFOPLIST_FILE = YES/);
+  assert.match(output, /INFOPLIST_FILE = "NanboWatch\/Info\.plist"/);
+  assert.match(output, /developmentRegion = ja;/);
+  assert.ok(project.getFirstProject().firstProject.knownRegions.includes("ja"));
+  const watchResources = objects.PBXResourcesBuildPhase[watch.buildPhases.find(p => p.comment === "Resources").value];
+  const resourcePaths = watchResources.files.map(f => objects.PBXFileReference[objects.PBXBuildFile[f.value].fileRef].path);
+  assert.ok(!resourcePaths.some(p => p.includes("Info.plist")));
   require("xcode/lib/parser/pbxproj").parse(output);
 });

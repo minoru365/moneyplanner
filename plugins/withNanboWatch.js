@@ -1,14 +1,54 @@
 const fs = require("node:fs");
 const path = require("node:path");
-const { withXcodeProject } = require("expo/config-plugins");
+const { withInfoPlist, withXcodeProject } = require("expo/config-plugins");
 
 const name = "NanboWatch";
+// Siri が日本語で「なんぼ」と認識できるよう、iOS と watchOS の両方に同じ代替名（上限3件）を設定する。
+const alternativeAppNames = [
+  { INAlternativeAppName: "なんぼ", INAlternativeAppNamePronunciationHint: "なんぼ" },
+  { INAlternativeAppName: "ナンボ", INAlternativeAppNamePronunciationHint: "なんぼ" },
+];
+
+function watchInfoPlist() {
+  const entries = alternativeAppNames.map(item => [
+    "    <dict>",
+    "      <key>INAlternativeAppName</key>",
+    `      <string>${item.INAlternativeAppName}</string>`,
+    "      <key>INAlternativeAppNamePronunciationHint</key>",
+    `      <string>${item.INAlternativeAppNamePronunciationHint}</string>`,
+    "    </dict>",
+  ].join("\n")).join("\n");
+  return [
+    '<?xml version="1.0" encoding="UTF-8"?>',
+    '<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">',
+    '<plist version="1.0">',
+    "<dict>",
+    "  <key>CFBundleDevelopmentRegion</key>",
+    "  <string>ja</string>",
+    "  <key>CFBundleLocalizations</key>",
+    "  <array>",
+    "    <string>ja</string>",
+    "  </array>",
+    "  <key>INAlternativeAppNames</key>",
+    "  <array>",
+    entries,
+    "  </array>",
+    "</dict>",
+    "</plist>",
+    "",
+  ].join("\n");
+}
 
 function configure(project, bundle, version, build) {
   const objects = project.hash.project.objects;
   if (Object.values(objects.PBXNativeTarget).some(t => t.name === '"NanboWatch"')) return;
   const host = project.getFirstTarget();
-  const root = project.getFirstProject().firstProject.mainGroup;
+  const rootProject = project.getFirstProject().firstProject;
+  const root = rootProject.mainGroup;
+  // 日本語の AppShortcut フレーズが日本語 Siri 向けに抽出されるよう、開発言語に ja を設定する。
+  rootProject.developmentRegion = "ja";
+  const regions = Array.isArray(rootProject.knownRegions) ? rootProject.knownRegions : ["Base"];
+  if (!regions.includes("ja")) rootProject.knownRegions = ["ja", ...regions];
   const originalRefs = new Set(Object.keys(objects.PBXFileReference));
   objects.PBXTargetDependency ??= {};
   objects.PBXContainerItemProxy ??= {};
@@ -19,7 +59,6 @@ function configure(project, bundle, version, build) {
   const list = objects.XCConfigurationList[app.buildConfigurationList];
   for (const { value } of list.buildConfigurations) {
     const settings = objects.XCBuildConfiguration[value].buildSettings;
-    delete settings.INFOPLIST_FILE;
     Object.assign(settings, {
       SDKROOT: "watchos",
       SUPPORTED_PLATFORMS: '"watchos watchsimulator"',
@@ -27,6 +66,7 @@ function configure(project, bundle, version, build) {
       WATCHOS_DEPLOYMENT_TARGET: "10.0",
       SWIFT_VERSION: "5.0",
       GENERATE_INFOPLIST_FILE: "YES",
+      INFOPLIST_FILE: '"NanboWatch/Info.plist"',
       INFOPLIST_KEY_CFBundleDisplayName: "NANBO",
       INFOPLIST_KEY_WKApplication: "YES",
       INFOPLIST_KEY_WKCompanionAppBundleIdentifier: JSON.stringify(bundle),
@@ -42,14 +82,18 @@ function configure(project, bundle, version, build) {
   project.addSourceFile("NanboWatch/NanboWatch.swift", { target: target.uuid }, root);
   project.addSourceFile("NanboWatch/NanboWatchBridge.m", { target: host.uuid }, root);
   project.addSourceFile("NanboWatch/NanboWatchAI.swift", { target: host.uuid }, root);
-  // Apple Intelligence is iOS 26+. Weak-link so older iPhones still launch.
+  project.addSourceFile("NanboWatch/NanboPhoneSiri.swift", { target: host.uuid }, root);
+  project.addSourceFile("NanboWatch/NanboSiriBridge.m", { target: host.uuid }, root);
+  // FoundationModels (iOS 26+) と AppIntents (iOS 16+) は古いiOSでも起動できるよう weak-link する。
   const hostList = objects.XCConfigurationList[host.firstTarget.buildConfigurationList];
   for (const { value } of hostList.buildConfigurations) {
     const settings = objects.XCBuildConfiguration[value].buildSettings;
     const flags = settings.OTHER_LDFLAGS === undefined ? ['"$(inherited)"']
       : [].concat(settings.OTHER_LDFLAGS);
-    const weak = flags.some((flag, i) => flag === '"-weak_framework"' && flags[i + 1] === "FoundationModels");
-    if (!weak) flags.push('"-weak_framework"', "FoundationModels");
+    for (const framework of ["FoundationModels", "AppIntents"]) {
+      const weak = flags.some((flag, i) => flag === '"-weak_framework"' && flags[i + 1] === framework);
+      if (!weak) flags.push('"-weak_framework"', framework);
+    }
     settings.OTHER_LDFLAGS = flags;
   }
   project.addResourceFile("NanboWatch/Assets.xcassets", { target: target.uuid }, root);
@@ -62,22 +106,37 @@ function configure(project, bundle, version, build) {
   }
 }
 
-module.exports = config => withXcodeProject(config, mod => {
-  const { projectRoot, platformProjectRoot } = mod.modRequest;
-  const dir = path.join(platformProjectRoot, name);
-  const assets = path.join(dir, "Assets.xcassets");
-  const icons = path.join(assets, "AppIcon.appiconset");
-  fs.mkdirSync(icons, { recursive: true });
-  for (const file of ["NanboWatch.swift", "NanboWatchBridge.m", "NanboWatchAI.swift"]) {
-    fs.copyFileSync(path.join(projectRoot, "native/watch", file), path.join(dir, file));
-  }
-  const info = { author: "xcode", version: 1 };
-  fs.copyFileSync(path.join(projectRoot, "assets/images/icon.png"), path.join(icons, "icon.png"));
-  fs.writeFileSync(path.join(assets, "Contents.json"), JSON.stringify({ info }));
-  fs.writeFileSync(path.join(icons, "Contents.json"), JSON.stringify({
-    info, images: [{ filename: "icon.png", idiom: "universal", platform: "watchos", size: "1024x1024" }],
-  }));
-  configure(mod.modResults, mod.ios.bundleIdentifier, mod.version, mod.ios.buildNumber ?? "1");
-  return mod;
-});
+module.exports = config => {
+  config = withInfoPlist(config, mod => {
+    mod.modResults.INAlternativeAppNames = alternativeAppNames.map(item => ({ ...item }));
+    return mod;
+  });
+  return withXcodeProject(config, mod => {
+    const { projectRoot, platformProjectRoot } = mod.modRequest;
+    const dir = path.join(platformProjectRoot, name);
+    const assets = path.join(dir, "Assets.xcassets");
+    const icons = path.join(assets, "AppIcon.appiconset");
+    fs.mkdirSync(icons, { recursive: true });
+    for (const file of [
+      "NanboWatch.swift",
+      "NanboWatchBridge.m",
+      "NanboWatchAI.swift",
+      "NanboPhoneSiri.swift",
+      "NanboSiriBridge.m",
+    ]) {
+      fs.copyFileSync(path.join(projectRoot, "native/watch", file), path.join(dir, file));
+    }
+    fs.writeFileSync(path.join(dir, "Info.plist"), watchInfoPlist(), "utf8");
+    const info = { author: "xcode", version: 1 };
+    fs.copyFileSync(path.join(projectRoot, "assets/images/icon.png"), path.join(icons, "icon.png"));
+    fs.writeFileSync(path.join(assets, "Contents.json"), JSON.stringify({ info }));
+    fs.writeFileSync(path.join(icons, "Contents.json"), JSON.stringify({
+      info, images: [{ filename: "icon.png", idiom: "universal", platform: "watchos", size: "1024x1024" }],
+    }));
+    configure(mod.modResults, mod.ios.bundleIdentifier, mod.version, mod.ios.buildNumber ?? "1");
+    return mod;
+  });
+};
 module.exports.configure = configure;
+module.exports.alternativeAppNames = alternativeAppNames;
+module.exports.watchInfoPlist = watchInfoPlist;

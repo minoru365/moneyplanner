@@ -1,4 +1,5 @@
 import { query, where } from "@react-native-firebase/firestore";
+import { useIsFocused } from "@react-navigation/native";
 import { useFocusEffect } from "expo-router";
 import React, {
     useCallback,
@@ -10,6 +11,7 @@ import React, {
 import {
     Alert,
     Animated,
+    AppState,
     Easing,
     StyleSheet,
     Text,
@@ -22,6 +24,7 @@ import { useBottomTabOverflow } from "@/components/ui/TabBarBackground";
 import { useAppTheme } from "@/hooks/useAppTheme";
 import { useCachedStoreOptions } from "@/hooks/useCachedStoreOptions";
 import { useCollection, useHouseholdId } from "@/hooks/useFirestore";
+import { getSiriNativeBridge } from "@/hooks/useSiriExpenseBridge";
 import { sortBreakdownsForDisplay } from "@/lib/breakdownOrdering";
 import {
     Account,
@@ -39,11 +42,25 @@ import {
 import { buildFirestoreQueryKey } from "@/lib/firestoreSubscription";
 import { waitForPendingWrite } from "@/lib/pendingWrite";
 import { buildRecordCategoryOptions } from "@/lib/recordOptions";
+import {
+    buildSiriAiCatalog,
+    buildSiriStoreOptions,
+    parseSiriExpenseInput,
+    type SiriLiteralField,
+} from "@/lib/siriExpense";
+import {
+    clearPendingSiriExpense,
+    consumePendingSiriExpense,
+    getPendingSiriExpense,
+    subscribePendingSiriExpense,
+    type PendingSiriExpense,
+} from "@/lib/siriPendingStore";
 import { resolveTransactionAmountInput } from "@/lib/transactionAmountInput";
 import {
     isValidTransactionAmount,
     MAX_TRANSACTION_AMOUNT,
 } from "@/lib/transactionAmountValidation";
+import { mergeWatchSuggestion } from "@/lib/watchSuggestion";
 
 function formatDate(date: Date): string {
   const y = date.getFullYear();
@@ -54,6 +71,7 @@ function formatDate(date: Date): string {
 
 type ToastVariant = "info" | "warning" | "exceeded";
 const WRITE_ACK_TIMEOUT_MS = 900;
+const SIRI_AI_TIMEOUT_MS = 10000;
 
 async function withTimeout<T>(
   promise: Promise<T>,
@@ -77,6 +95,7 @@ export default function RecordScreen() {
   const { colors } = useAppTheme();
   const bottomTabOverflow = useBottomTabOverflow();
   const householdId = useHouseholdId();
+  const isFocused = useIsFocused();
 
   const [type, setType] = useState<TransactionType>("expense");
   const [amountRaw, setAmountRaw] = useState("");
@@ -89,9 +108,18 @@ export default function RecordScreen() {
   const [saving, setSaving] = useState(false);
   const [toastMessage, setToastMessage] = useState("");
   const [toastVariant, setToastVariant] = useState<ToastVariant>("info");
+  const [pendingSiri, setPendingSiri] = useState<PendingSiriExpense | null>(() =>
+    getPendingSiriExpense(),
+  );
   const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const toastSlideX = useRef(new Animated.Value(72)).current;
   const toastOpacity = useRef(new Animated.Value(0)).current;
+  const siriSessionRef = useRef<{
+    token: string;
+    touched: Set<SiriLiteralField>;
+    categoryId?: string;
+    breakdownId?: string;
+  } | null>(null);
 
   const accountSubscription = useCollection<Account>(
     buildFirestoreQueryKey(householdId, "accounts"),
@@ -143,9 +171,17 @@ export default function RecordScreen() {
     () => breakdowns.find((breakdown) => breakdown.id === breakdownId) ?? null,
     [breakdownId, breakdowns],
   );
-  const { storeOptions, refresh: refreshStoreOptions } = useCachedStoreOptions(
+  const {
+    storeOptions,
+    transactions: storeSourceTransactions,
+    refresh: refreshStoreOptions,
+  } = useCachedStoreOptions(
     householdId,
     selectedCategory?.name ?? "",
+  );
+  const siriStoreOptions = useMemo(
+    () => buildSiriStoreOptions(storeSourceTransactions, categories),
+    [categories, storeSourceTransactions],
   );
 
   useEffect(() => {
@@ -178,6 +214,7 @@ export default function RecordScreen() {
   }, [breakdowns, categoryId]);
 
   const resetForm = useCallback(() => {
+    siriSessionRef.current = null;
     setAmountRaw("");
     setMemo("");
     setDate(formatDate(new Date()));
@@ -188,10 +225,26 @@ export default function RecordScreen() {
 
   useFocusEffect(
     useCallback(() => {
-      resetForm();
+      if (!getPendingSiriExpense(householdId)) {
+        resetForm();
+      }
       refreshStoreOptions();
-    }, [refreshStoreOptions, resetForm]),
+    }, [householdId, refreshStoreOptions, resetForm]),
   );
+
+  useEffect(() => {
+    setPendingSiri(getPendingSiriExpense(householdId));
+    return subscribePendingSiriExpense(setPendingSiri);
+  }, [householdId]);
+
+  useEffect(() => {
+    const subscription = AppState.addEventListener("change", (next) => {
+      if (next === "background") {
+        siriSessionRef.current = null;
+      }
+    });
+    return () => subscription.remove();
+  }, []);
 
   useEffect(() => {
     return () => {
@@ -225,33 +278,133 @@ export default function RecordScreen() {
     });
   }, [toastOpacity, toastSlideX]);
 
-  const showToast = (message: string, variant: ToastVariant = "info") => {
-    if (toastTimerRef.current) {
-      clearTimeout(toastTimerRef.current);
+  const showToast = useCallback(
+    (message: string, variant: ToastVariant = "info") => {
+      if (toastTimerRef.current) {
+        clearTimeout(toastTimerRef.current);
+      }
+      setToastMessage(message);
+      setToastVariant(variant);
+      toastSlideX.setValue(72);
+      toastOpacity.setValue(0);
+      Animated.parallel([
+        Animated.timing(toastSlideX, {
+          toValue: 0,
+          duration: 220,
+          easing: Easing.out(Easing.cubic),
+          useNativeDriver: true,
+        }),
+        Animated.timing(toastOpacity, {
+          toValue: 1,
+          duration: 180,
+          useNativeDriver: true,
+        }),
+      ]).start();
+      toastTimerRef.current = setTimeout(() => {
+        hideToast();
+      }, 3000);
+    },
+    [hideToast, toastOpacity, toastSlideX],
+  );
+
+  useEffect(() => {
+    if (!isFocused || !householdId || !pendingSiri) return;
+    if (pendingSiri.householdId !== householdId) {
+      clearPendingSiriExpense();
+      return;
     }
-    setToastMessage(message);
-    setToastVariant(variant);
-    toastSlideX.setValue(72);
-    toastOpacity.setValue(0);
-    Animated.parallel([
-      Animated.timing(toastSlideX, {
-        toValue: 0,
-        duration: 220,
-        easing: Easing.out(Easing.cubic),
-        useNativeDriver: true,
-      }),
-      Animated.timing(toastOpacity, {
-        toValue: 1,
-        duration: 180,
-        useNativeDriver: true,
-      }),
-    ]).start();
-    toastTimerRef.current = setTimeout(() => {
-      hideToast();
-    }, 3000);
-  };
+    if (type !== "expense") {
+      setType("expense");
+      return;
+    }
+    const expenseCategories = categories.filter((c) => c.type === "expense");
+    if (expenseCategories.length === 0) return;
+
+    const item = consumePendingSiriExpense(householdId);
+    if (!item) return;
+
+    const parsed = parseSiriExpenseInput(
+      item.text,
+      expenseCategories,
+      breakdowns,
+      siriStoreOptions,
+    );
+    resetForm();
+    if (parsed.status === "retry") {
+      showToast("金額を一つ伝えてください（例: ローソンで800円）", "warning");
+      return;
+    }
+
+    const token = `siri-${item.id}`;
+    siriSessionRef.current = {
+      token,
+      touched: new Set(parsed.literal),
+      categoryId: parsed.categoryId,
+      breakdownId: parsed.breakdownId,
+    };
+    setAmountRaw(String(parsed.amount));
+    setCategoryId(parsed.categoryId ?? null);
+    setBreakdownId(parsed.breakdownId ?? null);
+    setStoreName(parsed.storeName ?? "");
+    showToast("Siriから入力しました（確認して保存）", "info");
+
+    const bridge = getSiriNativeBridge();
+    if (!parsed.numericOnly && bridge?.classifyInput) {
+      const scope = `siri:${householdId}`;
+      const catalogJson = buildSiriAiCatalog(scope, expenseCategories, breakdowns);
+      const snapshotCategories = expenseCategories.map((c) => ({
+        id: c.id,
+        name: c.name,
+      }));
+      const snapshotBreakdowns = breakdowns.map((b) => ({
+        id: b.id,
+        name: b.name,
+        categoryId: b.categoryId,
+      }));
+      void withTimeout(
+        bridge.classifyInput(item.text, scope, catalogJson),
+        SIRI_AI_TIMEOUT_MS,
+        { available: false },
+      ).then((reply) => {
+        const session = siriSessionRef.current;
+        if (!session || session.token !== token) return;
+        const merged = mergeWatchSuggestion(
+          {
+            token,
+            categoryId: session.categoryId,
+            breakdownId: session.breakdownId,
+          },
+          token,
+          reply,
+          session.touched,
+          { categories: snapshotCategories, breakdowns: snapshotBreakdowns },
+        );
+        const changed =
+          merged.categoryId !== session.categoryId ||
+          merged.breakdownId !== session.breakdownId;
+        session.categoryId = merged.categoryId;
+        session.breakdownId = merged.breakdownId;
+        if (changed) {
+          setCategoryId(merged.categoryId ?? null);
+          setBreakdownId(merged.breakdownId ?? null);
+          showToast("AIでカテゴリを推測しました", "info");
+        }
+      });
+    }
+  }, [
+    breakdowns,
+    categories,
+    householdId,
+    isFocused,
+    pendingSiri,
+    resetForm,
+    showToast,
+    siriStoreOptions,
+    type,
+  ]);
 
   const handleTypeChange = (newType: TransactionType) => {
+    siriSessionRef.current = null;
     setType(newType);
     setCategoryId(null);
     setBreakdownId(null);
@@ -259,9 +412,30 @@ export default function RecordScreen() {
   };
 
   const handleCategoryChange = (nextCategoryId: string) => {
+    if (siriSessionRef.current) {
+      siriSessionRef.current.touched.add("category");
+      siriSessionRef.current.categoryId = nextCategoryId;
+      siriSessionRef.current.breakdownId = undefined;
+    }
     setCategoryId(nextCategoryId);
     setBreakdownId(null);
     setStoreName("");
+  };
+
+  const handleBreakdownChange = (nextBreakdownId: string | null) => {
+    if (siriSessionRef.current) {
+      siriSessionRef.current.touched.add("category");
+      siriSessionRef.current.touched.add("breakdown");
+      siriSessionRef.current.breakdownId = nextBreakdownId ?? undefined;
+    }
+    setBreakdownId(nextBreakdownId);
+  };
+
+  const handleStoreChange = (nextStoreName: string) => {
+    if (siriSessionRef.current) {
+      siriSessionRef.current.touched.add("store");
+    }
+    setStoreName(nextStoreName);
   };
 
   const handleSave = async () => {
@@ -393,8 +567,8 @@ export default function RecordScreen() {
         onDateChange={setDate}
         onAccountChange={setAccountId}
         onCategoryChange={handleCategoryChange}
-        onBreakdownChange={setBreakdownId}
-        onStoreChange={setStoreName}
+        onBreakdownChange={handleBreakdownChange}
+        onStoreChange={handleStoreChange}
         // 選択を開いたときだけ全期間から候補を作り直す。部分一致の検索が
         // 過去のお店に当たらないと使えないため（ADR: 店舗候補の網羅性）。
         onStorePickerOpen={() => refreshStoreOptions({ full: true })}

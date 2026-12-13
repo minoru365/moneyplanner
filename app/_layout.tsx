@@ -16,6 +16,7 @@ import { HistoryDisplayPreferenceProvider } from "@/hooks/useHistoryDisplayPrefe
 import { initAppCheck } from "@/lib/appCheck";
 import { waitForAppCheckReadiness } from "@/lib/appCheckReadiness";
 import { useAuth } from "@/lib/auth";
+import { useSiriExpenseBridge } from "@/hooks/useSiriExpenseBridge";
 import { useWatchExpenses } from "@/hooks/useWatchExpenses";
 import {
   clearHouseholdCache,
@@ -47,11 +48,28 @@ function RootLayoutContent() {
   const [startupRetryEpoch, setStartupRetryEpoch] = useState(0);
   const [startupPhase, setStartupPhase] = useState<StartupPhase>("booting");
   const segments = useSegments();
+  const tabsReady =
+    appCheckReady &&
+    !authLoading &&
+    resolvedUserId === userId &&
+    segments[0] === "(tabs)";
+  const watchOrSiriRevoked =
+    !authLoading &&
+    (!userId || (resolvedUserId === userId && resolvedHouseholdId === null));
   useWatchExpenses(
-    appCheckReady && !authLoading && resolvedUserId === userId && segments[0] === "(tabs)"
-      ? userId : undefined,
+    tabsReady ? userId : undefined,
     resolvedHouseholdId,
-    !authLoading && (!userId || (resolvedUserId === userId && resolvedHouseholdId === null)),
+    watchOrSiriRevoked,
+  );
+  useSiriExpenseBridge(
+    resolvedHouseholdId,
+    tabsReady,
+    watchOrSiriRevoked,
+    () => {
+      if (segments[0] === "(tabs)" && segments[1] !== undefined) {
+        router.navigate("/(tabs)");
+      }
+    },
   );
   const initializedHouseholdRef = useRef<{
     userId: string;
