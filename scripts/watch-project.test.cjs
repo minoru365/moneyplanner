@@ -95,6 +95,7 @@ test("amount keypad uses GeometryReader without ScrollView and confirm rows scal
   const pad = watch.split("struct AmountPad: View")[1].split("struct ManualFlow")[0];
   assert.doesNotMatch(pad, /minHeight: 26\)/);
   assert.match(pad, /GeometryReader/);
+  assert.match(pad, /\.ignoresSafeArea\(edges: \.bottom\)/);
   assert.match(pad, /\.buttonStyle\(PadKey\(height:/);
   assert.doesNotMatch(watch, /ScrollView\s*\{\s*AmountPad/);
   assert.match(watch, /minHeight: ScreenFit\.row, maxHeight: ScreenFit\.row/);
@@ -111,17 +112,18 @@ test("Siri opens the Watch confirm screen without persisting speech, and home fo
   assert.match(watch, /^struct NanboWatchShortcuts: AppShortcutsProvider/m);
   assert.match(watch, /static var openAppWhenRun: Bool = true/);
   assert.match(watch, /requestValueDialog: IntentDialog\("何に使いましたか？"\)/);
+  assert.match(watch, /\\\(.applicationName\)で家計簿/);
   assert.match(watch, /\\\(.applicationName\)で記録/);
-  assert.match(watch, /\\\(.applicationName\)で記録して/);
   // Siri 実行で直接保存せず、メモリ上の受け渡しから確認画面へ進み、背景移行や世帯切替で消去する。
   const intent = watch.split("struct RecordExpenseIntent: AppIntent")[1].split("struct NanboWatchShortcuts")[0];
   assert.doesNotMatch(intent, /save\(|persist\(|publish\(|UserDefaults|print\(|NSLog|Logger/);
   assert.match(watch, /store\.clearSiriInput\(\)/);
-  // ホームからキーボード起動の音声入力を外し、手入力と常時表示の Siri ガイドにする。
+  // ホームからキーボード起動の音声入力を外し、手入力と非ボタンの Siri テキストヒントにする。
   const home = watch.split("private func home(")[1].split("private func confirm(")[0];
   assert.doesNotMatch(home, /TextFieldLink|音声で記録/);
   assert.match(home, /Label\("手入力"/);
-  assert.match(home, /Label\("Siriで記録"/);
+  assert.match(home, /Siriに「なんぼで家計簿」/);
+  assert.match(home, /\.allowsHitTesting\(false\)/);
   // Siri 用の代替名は上限3件以内で、iOS と watchOS の Info.plist に同じ内容を入れる。
   assert.ok(alternativeAppNames.length >= 1 && alternativeAppNames.length <= 3);
   const plist = watchInfoPlist();

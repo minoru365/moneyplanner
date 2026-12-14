@@ -67,6 +67,19 @@ export default function TabLayout() {
           ),
         }}
       />
+      <Tabs.Screen
+        name="help"
+        options={{
+          title: "ヘルプ",
+          tabBarIcon: ({ color }) => (
+            <IconSymbol
+              size={26}
+              name="questionmark.circle.fill"
+              color={color}
+            />
+          ),
+        }}
+      />
     </Tabs>
   );
 }

@@ -33,6 +33,9 @@ const MAPPING = {
   'bag': 'shopping-bag',
   'creditcard': 'credit-card',
   'note.text': 'notes',
+  'questionmark.circle.fill': 'help',
+  'chevron.down': 'expand-more',
+  'chevron.up': 'expand-less',
 } as IconMapping;
 
 /**

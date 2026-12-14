@@ -40,18 +40,17 @@ struct NanboWatchShortcuts: AppShortcutsProvider {
         AppShortcut(
             intent: RecordExpenseIntent(),
             phrases: [
-                "\(.applicationName)で記録",
-                "\(.applicationName)で記録して",
-                "\(.applicationName)に記録",
-                "\(.applicationName)に記録して",
-                "\(.applicationName)で支出を記録",
-                "\(.applicationName)で支出を記録して",
                 "\(.applicationName)で家計簿",
                 "\(.applicationName)で家計簿をつけて",
-                "\(.applicationName)で入力",
-                "\(.applicationName)で入力して",
+                "\(.applicationName)に家計簿",
+                "\(.applicationName)の家計簿",
+                "\(.applicationName)で家計簿を記録",
+                "\(.applicationName)で支出を記録",
+                "\(.applicationName)で支出",
+                "\(.applicationName)で記録",
+                "\(.applicationName)で記録して",
             ],
-            shortTitle: "支出を記録",
+            shortTitle: "家計簿をつける",
             systemImageName: "yensign.circle"
         )
     }
@@ -419,14 +418,19 @@ private struct DictRule {
 
 private let dictionaryRules: [DictRule] = [
     DictRule(
-        keywords: ["焼肉", "焼き肉", "ラーメン", "寿司", "すし", "うどん", "そば", "パスタ", "カレー", "牛丼", "マック", "マクドナルド", "スタバ", "スターバックス", "カフェ", "コーヒー", "ランチ", "昼飯", "昼食", "朝飯", "朝食", "晩飯", "夕食", "夜飯", "外食", "居酒屋", "飲み会", "ファミレス", "レストラン", "定食"],
+        keywords: ["焼肉", "焼き肉", "ラーメン", "寿司", "すし", "うどん", "そば", "パスタ", "カレー", "牛丼", "マック", "マクドナルド", "ランチ", "昼飯", "昼食", "朝飯", "朝食", "晩飯", "夕食", "夜飯", "外食", "居酒屋", "飲み会", "ファミレス", "レストラン", "定食"],
         categoryNames: ["食費", "外食"],
-        breakdownNames: ["外食", "ランチ", "昼食", "カフェ"]
+        breakdownNames: ["外食", "外食費", "ランチ", "昼食", "食事"]
+    ),
+    DictRule(
+        keywords: ["スタバ", "スターバックス", "カフェ", "コーヒー", "珈琲", "ドトール", "タリーズ", "コメダ", "喫茶店", "喫茶", "ラテ"],
+        categoryNames: ["食費", "外食"],
+        breakdownNames: ["カフェ", "コーヒー", "喫茶", "外食"]
     ),
     DictRule(
         keywords: ["ローソン", "ファミマ", "ファミリーマート", "セブン", "セブンイレブン", "ミニストップ", "コンビニ", "弁当", "パン", "スイーツ"],
         categoryNames: ["食費"],
-        breakdownNames: ["コンビニ", "外食", "昼食", "お菓子", "軽食"]
+        breakdownNames: ["コンビニ", "軽食", "お菓子"]
     ),
     DictRule(
         keywords: ["スーパー", "イオン", "業務スーパー", "ライフ", "西友", "ヤオコー", "オーケー", "成城石井", "八百屋", "食材"],
@@ -636,13 +640,13 @@ private struct AmountPad: View {
         Int(digits).flatMap { (1...100_000_000).contains($0) ? $0 : nil }
     }
 
-    // シート内の実測高さ（GeometryReader）から4段のキー高を計算し、スクロールせず1画面に確実に収める。
+    // シート内の実測高さ（GeometryReader）＋下部セーフエリア活用で、隙間なく1画面にフィットさせる。
     var body: some View {
         GeometryReader { geo in
             let spacing: CGFloat = 3
-            let headerHeight: CGFloat = 22
-            let bottomPad: CGFloat = 4
-            let keyHeight = max(20, floor((geo.size.height - headerHeight - bottomPad - spacing * 4) / 4))
+            let headerHeight: CGFloat = 24
+            let bottomPad: CGFloat = 6
+            let keyHeight = max(24, floor((geo.size.height - headerHeight - bottomPad - spacing * 4) / 4))
             VStack(spacing: spacing) {
                 Text("¥\((Int(digits) ?? 0).formatted(.number.locale(Locale(identifier: "ja_JP"))))")
                     .font(.headline).monospacedDigit().lineLimit(1).minimumScaleFactor(0.6)
@@ -653,7 +657,7 @@ private struct AmountPad: View {
                     Button {
                         if !digits.isEmpty { digits.removeLast() }
                     } label: {
-                        Image(systemName: "delete.left").font(.footnote)
+                        Image(systemName: "delete.left").font(.body)
                     }
                     .buttonStyle(PadKey(height: keyHeight))
                     .accessibilityLabel("1文字消す")
@@ -661,17 +665,18 @@ private struct AmountPad: View {
                     Button {
                         if let value { onNext(value) }
                     } label: {
-                        Text("次へ").font(.footnote.bold()).foregroundStyle(.black).minimumScaleFactor(0.8)
+                        Text("次へ").font(.callout.bold()).foregroundStyle(.black).minimumScaleFactor(0.75)
                     }
                     .buttonStyle(PadKey(height: keyHeight, fill: .cyan))
                     .disabled(value == nil)
                     .opacity(value == nil ? 0.4 : 1)
                 }
             }
-            .padding(.horizontal, 4)
+            .padding(.horizontal, 2)
             .padding(.bottom, bottomPad)
-            .frame(width: geo.size.width, height: geo.size.height, alignment: .top)
+            .frame(width: geo.size.width, height: geo.size.height, alignment: .bottom)
         }
+        .ignoresSafeArea(edges: .bottom)
     }
 
     private func key(_ digit: String, height: CGFloat) -> some View {
@@ -679,7 +684,7 @@ private struct AmountPad: View {
             guard digits.count < 9, !(digits.isEmpty && digit == "0") else { return }
             digits += digit
         } label: {
-            Text(digit).font(.body.bold()).monospacedDigit().minimumScaleFactor(0.7)
+            Text(digit).font(.title3.bold()).monospacedDigit().minimumScaleFactor(0.7)
         }
         .buttonStyle(PadKey(height: height))
     }
@@ -694,12 +699,12 @@ private enum ScreenFit {
 
 private struct PadKey: ButtonStyle {
     var height: CGFloat
-    var fill: Color = Color.white.opacity(0.18)
+    var fill: Color = Color.white.opacity(0.2)
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .frame(maxWidth: .infinity, minHeight: height, maxHeight: height)
-            .background(fill.opacity(configuration.isPressed ? 0.5 : 1), in: RoundedRectangle(cornerRadius: 6))
+            .background(fill.opacity(configuration.isPressed ? 0.5 : 1), in: RoundedRectangle(cornerRadius: 10))
             .contentShape(Rectangle())
     }
 }
@@ -931,21 +936,20 @@ private struct ExpenseView: View {
         if !store.previous.isEmpty {
             Button("以前の記録 \(store.previous.count)件") { showingQueue = true }.font(.caption)
         }
-        // watchOSのSiriTipViewは環境や登録直後に空表示になり得るため、常に見える案内カードを表示する。
-        VStack(spacing: 2) {
-            Label("Siriで記録", systemImage: "waveform.circle.fill")
-                .font(.caption.bold())
-                .foregroundStyle(.cyan)
-            Text("「なんぼで記録して」")
-                .font(.caption2)
-                .foregroundStyle(.secondary)
-                .lineLimit(1)
-                .minimumScaleFactor(0.8)
+        // アプリ内からSiriを直接起動するAPIは無いため、ボタンに見えないテキストヒントとして表示する。
+        VStack(spacing: 4) {
+            Divider()
+            HStack(spacing: 4) {
+                Image(systemName: "waveform").font(.caption2).foregroundStyle(.secondary)
+                Text("Siriに「なんぼで家計簿」")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+            }
         }
-        .frame(maxWidth: .infinity)
-        .padding(.vertical, 6)
-        .padding(.horizontal, 8)
-        .background(Color.white.opacity(0.1), in: RoundedRectangle(cornerRadius: 10))
+        .padding(.top, 2)
+        .allowsHitTesting(false)
     }
 
     @ViewBuilder

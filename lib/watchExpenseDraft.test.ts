@@ -64,4 +64,16 @@ test("guesses category, breakdown and store from household masters and Japanese 
   assert.deepEqual(watchExpenseDraft("電車で1,200円", categories, breakdowns, stores), {
     status: "confirm", amount: 1200, categoryId: "bus",
   });
+
+  // 昼飯などの食事系は、外食系の内訳が無くてもカフェに誤爆しない。
+  const cafeOnlyBreakdowns = [
+    { id: "bd-groceries", categoryId: "food", name: "食料品" },
+    { id: "bd-cafe", categoryId: "food", name: "カフェ" },
+  ] as const;
+  assert.deepEqual(watchExpenseDraft("昼飯で5000円", categories, cafeOnlyBreakdowns, []), {
+    status: "confirm", amount: 5000, categoryId: "food",
+  });
+  assert.deepEqual(watchExpenseDraft("スタバで600円", categories, cafeOnlyBreakdowns, []), {
+    status: "confirm", amount: 600, categoryId: "food", breakdownId: "bd-cafe",
+  });
 });
