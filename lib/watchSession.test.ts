@@ -1,7 +1,7 @@
 import { strict as assert } from "node:assert";
 import { test } from "node:test";
 import {
-  buildWatchMasters, syncWatchQueue, validateWatchWrite, WATCH_CATALOG_LIMITS, WatchReviewError, type WatchWrite,
+  buildWatchMasters, buildWatchRecentStoresByCategory, syncWatchQueue, validateWatchWrite, WATCH_CATALOG_LIMITS, WatchReviewError, type WatchWrite,
 } from "./watchSession";
 
 const category = { id: "food", name: "食費", type: "expense" as const };
@@ -170,4 +170,63 @@ test("a new store reuses a same-name store and retries match by name, not by ID"
   // 応答喪失後の再送は店舗名スナップショットで判定
   assert.equal(validateWatchWrite(w, "u", "default", prior, "現金", food), "existing");
   assert.throws(() => validateWatchWrite(w, "u", "default", { ...prior, storeNameSnapshot: "別の店" }, "現金", food));
+});
+
+test("buildWatchRecentStoresByCategory returns up to 20 recent unique stores per category and caps total", () => {
+  const cats = Array.from({ length: 12 }, (_, i) => ({ id: `c${i}` }));
+  const txs = [
+    { type: "expense", categoryId: "c0", storeName: "ローソン", date: "2026-12-10", createdAt: "2026-12-10T10:00:00Z" },
+    { type: "expense", categoryId: "c0", storeName: "  ローソン ", date: "2026-12-09", createdAt: "2026-12-09T10:00:00Z" },
+    { type: "expense", categoryId: "c0", storeName: "ファミマ", date: "2026-12-12", createdAt: "2026-12-12T10:00:00Z" },
+    { type: "income", categoryId: "c0", storeName: "給与元", date: "2026-12-13", createdAt: "2026-12-13T10:00:00Z" },
+    { type: "expense", categoryId: "c0", storeName: "   ", date: "2026-12-13", createdAt: "2026-12-13T10:00:00Z" },
+    ...Array.from({ length: 25 }, (_, i) => ({
+      type: "expense",
+      categoryId: "c0",
+      storeName: `店${i}`,
+      date: `2026-11-${String((i % 28) + 1).padStart(2, "0")}`,
+      createdAt: `2026-11-01T00:00:${String(i).padStart(2, "0")}Z`,
+    })),
+    ...cats.slice(1).flatMap((cat) =>
+      Array.from({ length: 20 }, (_, i) => ({
+        type: "expense",
+        categoryId: cat.id,
+        storeName: `${cat.id}-店${i}`,
+        date: "2026-12-01",
+        createdAt: `2026-12-01T00:00:${String(i).padStart(2, "0")}Z`,
+      })),
+    ),
+  ];
+  const recent = buildWatchRecentStoresByCategory(txs, cats, [
+    { id: "s1", name: "セブン", categoryId: "c0" },
+  ]);
+  // c0 は新しい順（ファミマ→ローソン…）、重複・空白・収入を除外し最大20件以内。
+  assert.equal(recent.c0[0], "ファミマ");
+  assert.equal(recent.c0[1], "ローソン");
+  assert.ok(!recent.c0.includes("給与元"));
+  assert.ok(recent.c0.length <= WATCH_CATALOG_LIMITS.recentStoresPerCategory);
+  // 全カテゴリ合計も 200 件上限に収まる。
+  const total = Object.values(recent).reduce((sum, list) => sum + list.length, 0);
+  assert.equal(total, WATCH_CATALOG_LIMITS.recentStoresTotal);
+
+  // 改名済みマスタには現在名で追従し、最悪ケース（40文字日本語×多数）でもバイト上限に収まる。
+  const renamed = buildWatchRecentStoresByCategory(
+    [{ type: "expense", categoryId: "c0", storeId: "s1", storeName: "旧店名", date: "2026-12-12", createdAt: "2026-12-12T00:00:00Z" }],
+    cats,
+    [{ id: "s1", name: "新店名", categoryId: "c0" }],
+  );
+  assert.deepEqual(renamed.c0, ["新店名"]);
+
+  const longTxs = cats.flatMap((cat) =>
+    Array.from({ length: 20 }, (_, i) => ({
+      type: "expense",
+      categoryId: cat.id,
+      storeName: `${"あ".repeat(36)}${String(i).padStart(2, "0")}${cat.id}`,
+      date: "2026-12-12",
+      createdAt: `2026-12-12T00:00:${String(i).padStart(2, "0")}Z`,
+    })),
+  );
+  const capped = buildWatchRecentStoresByCategory(longTxs, cats, []);
+  const encodedBytes = new TextEncoder().encode(JSON.stringify(capped)).length;
+  assert.ok(encodedBytes <= WATCH_CATALOG_LIMITS.recentStoresMaxBytes);
 });

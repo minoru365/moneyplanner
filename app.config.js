@@ -18,10 +18,16 @@ module.exports = ({ config }) => {
           build: {
             experimental: {
               ios: {
-                appExtensions: [{
-                  targetName: "NanboWatch",
-                  bundleIdentifier: config.ios.bundleIdentifier + ".watchkitapp",
-                }],
+                appExtensions: [
+                  {
+                    targetName: "NanboWatch",
+                    bundleIdentifier: config.ios.bundleIdentifier + ".watchkitapp",
+                  },
+                  {
+                    targetName: "NanboWatchWidget",
+                    bundleIdentifier: config.ios.bundleIdentifier + ".watchkitapp.widget",
+                  },
+                ],
               },
             },
           },

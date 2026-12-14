@@ -6,7 +6,14 @@ export const WATCH_REV_MAX = 1000;
 
 // Watchへ送るマスタの上限。家庭用としては十分大きく、連携情報が転送上限に収まる大きさ。
 // 超えた分は通知せずに省く（店舗は最近使った順に残す）。反映時の検証は常にFirestoreの最新を読む。
-export const WATCH_CATALOG_LIMITS = { categories: 50, breakdowns: 150, stores: 100 } as const;
+export const WATCH_CATALOG_LIMITS = {
+  categories: 50,
+  breakdowns: 150,
+  stores: 100,
+  recentStoresPerCategory: 20,
+  recentStoresTotal: 200,
+  recentStoresMaxBytes: 12_000,
+} as const;
 
 type MasterDoc = { id: string; data: () => Record<string, unknown> };
 
@@ -52,6 +59,97 @@ export function buildWatchMasters(
     .slice(0, WATCH_CATALOG_LIMITS.stores)
     .map(item => item.store);
   return { categories, breakdowns, stores };
+}
+
+type RecentStoreTx = {
+  type?: string;
+  categoryId?: string | null;
+  storeId?: string | null;
+  storeName?: string | null;
+  date?: string;
+  createdAt?: string;
+};
+
+function validWatchStoreLabel(raw: unknown): string | null {
+  if (typeof raw !== "string") return null;
+  const trimmed = raw.trim();
+  if (!trimmed || [...trimmed].length > WATCH_STORE_NAME_MAX || /[\p{Cc}\p{Cf}]/u.test(trimmed)) {
+    return null;
+  }
+  return trimmed;
+}
+
+/**
+ * 過去取引（支出）と店舗マスタから、カテゴリごとに最近使った店舗名（最大20件）を組み立てる。
+ * 改名済みマスタには現在名で追従し、転送サイズを守るため件数・UTF-8バイト数の両上限で丸める。
+ */
+export function buildWatchRecentStoresByCategory(
+  transactions: readonly RecentStoreTx[],
+  categories: readonly Pick<Expense, "id">[],
+  masterStores: readonly WatchStore[] = [],
+): Record<string, string[]> {
+  const validCategoryIds = new Set(categories.map(c => c.id));
+  const masterNameById = new Map(masterStores.map(s => [s.id, s.name]));
+  const sorted = [...transactions].sort((a, b) => {
+    const byDate = (b.date ?? "").localeCompare(a.date ?? "");
+    return byDate !== 0 ? byDate : (b.createdAt ?? "").localeCompare(a.createdAt ?? "");
+  });
+
+  const lists = new Map<string, string[]>();
+  const seenByCat = new Map<string, Set<string>>();
+
+  const push = (catId: string, rawName: unknown) => {
+    if (!validCategoryIds.has(catId)) return;
+    const name = validWatchStoreLabel(rawName);
+    if (!name) return;
+    const list = lists.get(catId) ?? [];
+    if (list.length >= WATCH_CATALOG_LIMITS.recentStoresPerCategory) return;
+    const seen = seenByCat.get(catId) ?? new Set<string>();
+    const key = normalizeStoreName(name);
+    if (!key || seen.has(key)) return;
+    seen.add(key);
+    list.push(name);
+    lists.set(catId, list);
+    seenByCat.set(catId, seen);
+  };
+
+  for (const tx of sorted) {
+    if (tx.type !== "expense" || typeof tx.categoryId !== "string") continue;
+    const resolvedName =
+      typeof tx.storeId === "string" && masterNameById.has(tx.storeId)
+        ? masterNameById.get(tx.storeId)
+        : tx.storeName;
+    push(tx.categoryId, resolvedName);
+  }
+  for (const st of masterStores) {
+    if (typeof st.categoryId === "string") {
+      push(st.categoryId, st.name);
+    }
+  }
+
+  // 全カテゴリ合計の件数・UTF-8バイト数上限に収まるよう、各カテゴリの新しい順を均等に残す。
+  const result: Record<string, string[]> = {};
+  const entries = [...lists.entries()];
+  const encoder = new TextEncoder();
+  let total = 0;
+  let bytes = 2; // "{}"
+  for (let rank = 0; rank < WATCH_CATALOG_LIMITS.recentStoresPerCategory && total < WATCH_CATALOG_LIMITS.recentStoresTotal; rank += 1) {
+    for (const [catId, names] of entries) {
+      if (total >= WATCH_CATALOG_LIMITS.recentStoresTotal) break;
+      if (rank >= names.length) continue;
+      const name = names[rank];
+      const isNewCat = !(catId in result);
+      const addedBytes =
+        encoder.encode(JSON.stringify(name)).length +
+        1 +
+        (isNewCat ? encoder.encode(JSON.stringify(catId)).length + 4 : 0);
+      if (bytes + addedBytes > WATCH_CATALOG_LIMITS.recentStoresMaxBytes) continue;
+      (result[catId] ??= []).push(name);
+      bytes += addedBytes;
+      total += 1;
+    }
+  }
+  return result;
 }
 
 // conflict は同じIDの取引が既にあり内容が異なる（登録済み）。それ以外は選び直して再送できる。

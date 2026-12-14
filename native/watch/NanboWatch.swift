@@ -19,7 +19,7 @@ struct RecordExpenseIntent: AppIntent {
     static var description = IntentDescription("音声で支出を伝え、NANBOの確認画面を開きます。")
     static var openAppWhenRun: Bool = true
 
-    @Parameter(title: "使った内容", requestValueDialog: IntentDialog("何に使いましたか？"))
+    @Parameter(title: "使った内容", requestValueDialog: IntentDialog("何にいくら使いましたか？"))
     var note: String
 
     init() {}
@@ -74,13 +74,15 @@ private struct Catalog: Codable, Equatable {
     let categories: [Category]
     let breakdowns: [Breakdown]
     let stores: [StoreOption]
+    // 過去取引から集めたカテゴリ別の最近使った店舗名（最大20件）。旧保存データと互換のため任意。
+    let recentStoresByCategory: [String: [String]]?
     let acked, review: [String]
     let reasons: [String: String]
     let issued: Double?
     let revs: [String: Int]
 
     enum CodingKeys: String, CodingKey {
-        case scope, owner, account, categories, breakdowns, stores, acked, review, reasons, issued, revs
+        case scope, owner, account, categories, breakdowns, stores, recentStoresByCategory, acked, review, reasons, issued, revs
     }
 
     init(from decoder: Decoder) throws {
@@ -91,6 +93,7 @@ private struct Catalog: Codable, Equatable {
         categories = try container.decode([Category].self, forKey: .categories)
         breakdowns = try container.decodeIfPresent([Breakdown].self, forKey: .breakdowns) ?? []
         stores = try container.decodeIfPresent([StoreOption].self, forKey: .stores) ?? []
+        recentStoresByCategory = try container.decodeIfPresent([String: [String]].self, forKey: .recentStoresByCategory)
         acked = try container.decodeIfPresent([String].self, forKey: .acked) ?? []
         review = try container.decodeIfPresent([String].self, forKey: .review) ?? []
         reasons = try container.decodeIfPresent([String: String].self, forKey: .reasons) ?? [:]
@@ -157,6 +160,23 @@ private func storeChoice(_ raw: String, _ catalog: Catalog) -> (store: StoreOpti
         return (hit, nil)
     }
     return (nil, name)
+}
+
+// 選択カテゴリの最近使った店舗（最大20件）を先頭にし、残りの店舗を重複なく並べる。
+private func storeCandidates(for category: Category?, in catalog: Catalog) -> [String] {
+    var result: [String] = []
+    var seen: Set<String> = []
+    func appendUnique(_ raw: String) {
+        guard let name = validStoreName(raw) else { return }
+        let key = name.lowercased()
+        guard seen.insert(key).inserted else { return }
+        result.append(name)
+    }
+    if let cat = category, let recent = catalog.recentStoresByCategory?[cat.id] {
+        for name in recent.prefix(20) { appendUnique(name) }
+    }
+    for st in catalog.stores { appendUnique(st.name) }
+    return result
 }
 
 fileprivate struct SiriPayload: Equatable {
@@ -541,13 +561,40 @@ private struct Draft {
         let normalized = normalizeKeyword(hint)
         let options = catalog.categories
         var matchedStore: StoreOption?
+        var matchedNewStoreName: String?
+        var matchedRecentStoreCatId: String?
         var matchedCategory: Category?
         var matchedBreakdown: Breakdown?
         var literalFields: Set<String> = []
 
         if !normalized.isEmpty {
             let storeHits = longestMatches(normalized, items: catalog.stores, name: \.name)
-            if storeHits.count == 1 { matchedStore = storeHits.first; literalFields.insert("store") }
+            if storeHits.count == 1 {
+                matchedStore = storeHits.first
+                literalFields.insert("store")
+            } else if let recentMap = catalog.recentStoresByCategory {
+                var recentByKey: [String: (name: String, catIds: Set<String>)] = [:]
+                for (catId, names) in recentMap {
+                    for rawName in names {
+                        guard let name = validStoreName(rawName) else { continue }
+                        let key = normalizeKeyword(name)
+                        guard !key.isEmpty else { continue }
+                        if var existing = recentByKey[key] {
+                            existing.catIds.insert(catId)
+                            recentByKey[key] = existing
+                        } else {
+                            recentByKey[key] = (name: name, catIds: [catId])
+                        }
+                    }
+                }
+                let recentHits = longestMatches(normalized, items: Array(recentByKey.values), name: \.name)
+                if recentHits.count == 1, let hit = recentHits.first, let choice = storeChoice(hit.name, catalog) {
+                    matchedStore = choice.store
+                    matchedNewStoreName = choice.newName
+                    if hit.catIds.count == 1 { matchedRecentStoreCatId = hit.catIds.first }
+                    literalFields.insert("store")
+                }
+            }
 
             let exactCat = options.filter { normalizeKeyword($0.name) == normalized }
             if exactCat.count == 1 {
@@ -580,7 +627,7 @@ private struct Draft {
                     matchedCategory = options.first { $0.id == onlyId }
                 }
             }
-            if matchedCategory == nil, let storeCatId = matchedStore?.categoryId {
+            if matchedCategory == nil, let storeCatId = matchedStore?.categoryId ?? matchedRecentStoreCatId {
                 matchedCategory = options.first { $0.id == storeCatId }
             }
             if matchedCategory == nil, let rule = matchedRule {
@@ -609,6 +656,7 @@ private struct Draft {
         category = matchedCategory
         breakdown = matchedBreakdown
         store = matchedStore
+        newStoreName = matchedStore == nil ? matchedNewStoreName : nil
         literal = literalFields
     }
 }
@@ -781,8 +829,12 @@ private struct ManualFlow: View {
                     }
                     if !storeError.isEmpty { Text(storeError).font(.caption2).foregroundStyle(.yellow) }
                     Button("なし") { finish(nil, nil) }.foregroundStyle(.secondary)
-                    ForEach(catalog.stores, id: \.id) { st in
-                        Button(st.name) { finish(st, nil) }
+                    ForEach(storeCandidates(for: cat, in: catalog), id: \.self) { name in
+                        Button(name) {
+                            if let choice = storeChoice(name, catalog) {
+                                finish(choice.store, choice.newName)
+                            }
+                        }
                     }
                 }
             }
@@ -906,6 +958,17 @@ private struct ExpenseView: View {
 
     @ViewBuilder
     private func home(_ catalog: Catalog) -> some View {
+        HStack(spacing: 8) {
+            Image("NanboMark")
+                .resizable()
+                .scaledToFill()
+                .frame(width: 34, height: 34)
+                .clipShape(Circle())
+            Text("NANBO")
+                .font(.headline.bold())
+        }
+        .padding(.top, 2)
+        .accessibilityElement(children: .combine)
         if !notice.isEmpty { Text(notice).font(.caption) }
         Button {
             notice = ""
@@ -1038,12 +1101,14 @@ private struct ExpenseView: View {
                             draft?.newStoreName = nil
                             choosingStore = false
                         }
-                        ForEach(catalog.stores, id: \.id) { st in
-                            Button(st.name) {
-                                touched.insert("store")
-                                draft?.store = st
-                                draft?.newStoreName = nil
-                                choosingStore = false
+                        ForEach(storeCandidates(for: item.category, in: catalog), id: \.self) { name in
+                            Button(name) {
+                                if let choice = storeChoice(name, catalog) {
+                                    touched.insert("store")
+                                    draft?.store = choice.store
+                                    draft?.newStoreName = choice.newName
+                                    choosingStore = false
+                                }
                             }
                         }
                     }

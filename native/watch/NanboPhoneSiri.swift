@@ -63,7 +63,7 @@ struct RecordExpensePhoneIntent: AppIntent {
     static var description = IntentDescription("音声で支出を伝え、NANBOの記録画面を開きます。")
     static var openAppWhenRun: Bool = true
 
-    @Parameter(title: "使った内容", requestValueDialog: IntentDialog("何に使いましたか？"))
+    @Parameter(title: "使った内容", requestValueDialog: IntentDialog("何にいくら使いましたか？"))
     var note: String
 
     init() {}

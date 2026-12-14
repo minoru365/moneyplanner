@@ -43,7 +43,7 @@ import {
 } from "./masterRelink";
 import { bumpLocalWriteEpoch } from "./localWriteEpoch";
 import {
-  buildWatchMasters, syncWatchQueue, validateWatchWrite, WatchReviewError, type WatchReviewReason,
+  buildWatchMasters, buildWatchRecentStoresByCategory, syncWatchQueue, validateWatchWrite, WatchReviewError, type WatchReviewReason,
 } from "./watchSession";
 import { type DataVersion } from "./readFreshness";
 import { buildStoreOptionsForCategory, findStoreByName, normalizeStoreName } from "./storeOptions";
@@ -1411,10 +1411,30 @@ export function watchExpenseSession(uid: string, householdId: string, live: () =
       throw new Error("Watch options unavailable");
     }
     // 名前が空白のマスタは取り込まず、件数は上限で切る（buildWatchMasters）。
+    const masters = buildWatchMasters(options.docs, breakdownSnap.docs, storeSnap.docs);
+    // 過去取引（キャッシュ優先）からも選択カテゴリごとの最近使った店舗（最大20件）を集める。
+    let recentStoresByCategory: Record<string, string[]> = {};
+    try {
+      let txSnap = await getDocsFromCache(query(records, orderBy("date", "desc"), limit(500)));
+      if (txSnap.empty && active()) {
+        txSnap = await getDocsFromServer(query(records, orderBy("date", "desc"), limit(300)));
+      }
+      if (active()) {
+        recentStoresByCategory = buildWatchRecentStoresByCategory(
+          mapActiveTransactions(txSnap.docs),
+          masters.categories,
+          masters.stores,
+        );
+      }
+    } catch {
+      recentStoresByCategory = buildWatchRecentStoresByCategory([], masters.categories, masters.stores);
+    }
+    if (!active()) throw new Error("Watch session inactive");
     const catalog = {
       owner: await digest(JSON.stringify([uid, householdId])),
       scope: await digest(JSON.stringify([uid, householdId, joined])), account: wallet.data()?.name,
-      ...buildWatchMasters(options.docs, breakdownSnap.docs, storeSnap.docs),
+      ...masters,
+      recentStoresByCategory,
     };
     // 新しい店舗名の同名探しは、Watchへ送った上限内ではなく全店舗から行う。
     const allStores = storeSnap.docs.flatMap(item => {

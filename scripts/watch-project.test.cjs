@@ -2,7 +2,7 @@ const { test } = require("node:test");
 const assert = require("node:assert/strict");
 const xcode = require("xcode");
 const withNanboWatch = require("../plugins/withNanboWatch");
-const { configure, alternativeAppNames, watchInfoPlist } = withNanboWatch;
+const { configure, alternativeAppNames, watchInfoPlist, widgetInfoPlist } = withNanboWatch;
 
 test("only the Watch TestFlight profile declares a companion signing target", () => {
   const { build } = require("../eas.json");
@@ -18,10 +18,16 @@ test("only the Watch TestFlight profile declares a companion signing target", ()
     process.env.NANBO_WATCH = build.watchflight.env.NANBO_WATCH;
     const watch = config(input);
     assert.equal(watch.extra.eas.projectId, phone.extra.eas.projectId);
-    assert.deepEqual(watch.extra.eas.build.experimental.ios.appExtensions, [{
-      targetName: "NanboWatch",
-      bundleIdentifier: phone.ios.bundleIdentifier + ".watchkitapp",
-    }]);
+    assert.deepEqual(watch.extra.eas.build.experimental.ios.appExtensions, [
+      {
+        targetName: "NanboWatch",
+        bundleIdentifier: phone.ios.bundleIdentifier + ".watchkitapp",
+      },
+      {
+        targetName: "NanboWatchWidget",
+        bundleIdentifier: phone.ios.bundleIdentifier + ".watchkitapp.widget",
+      },
+    ]);
     assert.ok(watch.plugins.includes("./plugins/withNanboWatch"));
   } finally {
     if (previous === undefined) delete process.env.NANBO_WATCH;
@@ -111,7 +117,7 @@ test("Siri opens the Watch confirm screen without persisting speech, and home fo
   assert.match(watch, /^struct RecordExpenseIntent: AppIntent/m);
   assert.match(watch, /^struct NanboWatchShortcuts: AppShortcutsProvider/m);
   assert.match(watch, /static var openAppWhenRun: Bool = true/);
-  assert.match(watch, /requestValueDialog: IntentDialog\("何に使いましたか？"\)/);
+  assert.match(watch, /requestValueDialog: IntentDialog\("何にいくら使いましたか？"\)/);
   assert.match(watch, /\\\(.applicationName\)で家計簿/);
   assert.match(watch, /\\\(.applicationName\)で記録/);
   // Siri 実行で直接保存せず、メモリ上の受け渡しから確認画面へ進み、背景移行や世帯切替で消去する。
@@ -121,6 +127,7 @@ test("Siri opens the Watch confirm screen without persisting speech, and home fo
   // ホームからキーボード起動の音声入力を外し、手入力と非ボタンの Siri テキストヒントにする。
   const home = watch.split("private func home(")[1].split("private func confirm(")[0];
   assert.doesNotMatch(home, /TextFieldLink|音声で記録/);
+  assert.match(home, /Image\("NanboMark"\)/);
   assert.match(home, /Label\("手入力"/);
   assert.match(home, /Siriに「なんぼで家計簿」/);
   assert.match(home, /\.allowsHitTesting\(false\)/);
@@ -142,7 +149,7 @@ test("Siri opens the Watch confirm screen without persisting speech, and home fo
   assert.match(phoneSiri, /@available\(iOS 16\.0, \*\)\r?\nstruct RecordExpensePhoneIntent: AppIntent/);
   assert.match(phoneSiri, /@available\(iOS 16\.0, \*\)\r?\nstruct NanboPhoneShortcuts: AppShortcutsProvider/);
   assert.match(phoneSiri, /static var openAppWhenRun: Bool = true/);
-  assert.match(phoneSiri, /requestValueDialog: IntentDialog\("何に使いましたか？"\)/);
+  assert.match(phoneSiri, /requestValueDialog: IntentDialog\("何にいくら使いましたか？"\)/);
   assert.match(phoneSiri, /\\\(.applicationName\)で記録/);
   assert.doesNotMatch(phoneSiri, /UserDefaults|FileManager|write\(to|print\(|NSLog|os_log|Logger/);
   const siriBridge = require("node:fs").readFileSync("native/watch/NanboSiriBridge.m", "utf8");
@@ -151,6 +158,22 @@ test("Siri opens the Watch confirm screen without persisting speech, and home fo
   assert.match(siriBridge, /RCT_EXPORT_METHOD\(clearPendingInput\)/);
   assert.match(siriBridge, /RCT_EXPORT_METHOD\(classifyInput:/);
   assert.doesNotMatch(siriBridge, /NSLog|WCSession|updateApplicationContext/);
+
+  // Watch WidgetKit コンプリケーションが watchOS 10+ 仕様・非保存・アプリアイコン統一・4ファミリー対応であること。
+  const widget = require("node:fs").readFileSync("native/watch/NanboWatchWidget.swift", "utf8");
+  assert.match(widget, /import WidgetKit/);
+  assert.match(widget, /Image\("NanboMark"\)/);
+  assert.match(widget, /widgetRenderingMode/);
+  assert.match(widget, /\.containerBackground\(for: \.widget\)/);
+  assert.match(widget, /\.accessoryCircular/);
+  assert.match(widget, /\.accessoryCorner/);
+  assert.match(widget, /\.accessoryInline/);
+  assert.match(widget, /\.accessoryRectangular/);
+  assert.doesNotMatch(widget, /UserDefaults|FileManager|URLSession|print\(|NSLog|Logger/);
+  const markPng = require("node:fs").readFileSync("assets/images/watch-mark.png");
+  assert.ok(markPng.readUInt32BE(16) <= 120 && markPng.readUInt32BE(20) <= 120);
+  const wPlist = widgetInfoPlist();
+  assert.match(wPlist, /<key>NSExtensionPointIdentifier<\/key>\s*<string>com\.apple\.widgetkit-extension<\/string>/);
 });
 
 test("Watch configuration is opt-in and creates one embedded, separate watchOS app", () => {
@@ -173,23 +196,43 @@ test("Watch configuration is opt-in and creates one embedded, separate watchOS a
   const count = project.getFirstProject().firstProject.targets.length;
   configure(project, "org.example.phone", "1.2.3", "42");
   configure(project, "org.example.phone", "1.2.3", "42");
-  assert.equal(project.getFirstProject().firstProject.targets.length, count + 1);
+  assert.equal(project.getFirstProject().firstProject.targets.length, count + 2);
   const objects = project.hash.project.objects;
   const watch = Object.values(objects.PBXNativeTarget).find(t => t.name === '"NanboWatch"');
-  assert.ok(host.dependencies.some(d => objects.PBXTargetDependency[d.value].target ===
-    Object.keys(objects.PBXNativeTarget).find(k => objects.PBXNativeTarget[k] === watch)));
+  const widget = Object.values(objects.PBXNativeTarget).find(t => t.name === '"NanboWatchWidget"');
+  assert.ok(watch && widget);
+  assert.equal(watch.productType, '"com.apple.product-type.application"');
+  assert.equal(widget.productType, '"com.apple.product-type.app-extension"');
+  const watchKey = Object.keys(objects.PBXNativeTarget).find(k => objects.PBXNativeTarget[k] === watch);
+  const widgetKey = Object.keys(objects.PBXNativeTarget).find(k => objects.PBXNativeTarget[k] === widget);
+  assert.ok(host.dependencies.some(d => objects.PBXTargetDependency[d.value].target === watchKey));
+  assert.ok(!host.dependencies.some(d => objects.PBXTargetDependency[d.value].target === widgetKey));
+  assert.ok(watch.dependencies.some(d => objects.PBXTargetDependency[d.value].target === widgetKey));
   const embed = host.buildPhases.find(p => p.comment === "Embed Watch Content");
   const phase = objects.PBXCopyFilesBuildPhase[embed.value];
   assert.equal(objects.PBXBuildFile[phase.files[0].value].fileRef, watch.productReference);
   assert.equal(String(phase.dstSubfolderSpec), "16");
-  for (const target of [host, watch]) {
+  const embedWidget = watch.buildPhases.find(p => p.comment === "Embed App Extensions");
+  assert.ok(embedWidget);
+  const widgetPhase = objects.PBXCopyFilesBuildPhase[embedWidget.value];
+  assert.equal(objects.PBXBuildFile[widgetPhase.files[0].value].fileRef, widget.productReference);
+  assert.equal(String(widgetPhase.dstSubfolderSpec), "13");
+  for (const target of [host, watch, widget]) {
     const sources = objects.PBXSourcesBuildPhase[target.buildPhases.find(p => p.comment === "Sources").value];
     const paths = sources.files.map(f => objects.PBXFileReference[objects.PBXBuildFile[f.value].fileRef].path);
     assert.equal(paths.some(p => p.includes("NanboWatch.swift")), target === watch);
+    assert.equal(paths.some(p => p.includes("NanboWatchWidget.swift")), target === widget);
     assert.equal(paths.some(p => p.includes("NanboWatchBridge.m")), target === host);
     assert.equal(paths.some(p => p.includes("NanboWatchAI.swift")), target === host);
     assert.equal(paths.some(p => p.includes("NanboPhoneSiri.swift")), target === host);
     assert.equal(paths.some(p => p.includes("NanboSiriBridge.m")), target === host);
+  }
+  const widgetConfigs = objects.XCConfigurationList[widget.buildConfigurationList].buildConfigurations;
+  for (const { value } of widgetConfigs) {
+    const settings = objects.XCBuildConfiguration[value].buildSettings;
+    assert.equal(settings.SKIP_INSTALL, "YES");
+    assert.equal(settings.APPLICATION_EXTENSION_API_ONLY, "YES");
+    assert.equal(settings.INFOPLIST_FILE, '"NanboWatchWidget/Info.plist"');
   }
   // FoundationModels (iOS 26+) and AppIntents (iOS 16+): weak-link so older iPhones still launch.
   const hostConfigs = objects.XCConfigurationList[host.buildConfigurationList].buildConfigurations;
@@ -212,5 +255,9 @@ test("Watch configuration is opt-in and creates one embedded, separate watchOS a
   const watchResources = objects.PBXResourcesBuildPhase[watch.buildPhases.find(p => p.comment === "Resources").value];
   const resourcePaths = watchResources.files.map(f => objects.PBXFileReference[objects.PBXBuildFile[f.value].fileRef].path);
   assert.ok(!resourcePaths.some(p => p.includes("Info.plist")));
+  const widgetResources = objects.PBXResourcesBuildPhase[widget.buildPhases.find(p => p.comment === "Resources").value];
+  const widgetResourcePaths = widgetResources.files.map(f => objects.PBXFileReference[objects.PBXBuildFile[f.value].fileRef].path);
+  assert.ok(widgetResourcePaths.some(p => p.includes("Assets.xcassets")));
+  assert.ok(!widgetResourcePaths.some(p => p.includes("Info.plist")));
   require("xcode/lib/parser/pbxproj").parse(output);
 });
