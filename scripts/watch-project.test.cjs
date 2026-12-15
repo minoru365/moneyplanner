@@ -4,7 +4,7 @@ const xcode = require("xcode");
 const withNanboWatch = require("../plugins/withNanboWatch");
 const { configure, alternativeAppNames, watchInfoPlist, widgetInfoPlist } = withNanboWatch;
 
-test("only the Watch TestFlight profile declares a companion signing target", () => {
+test("production and watchflight profiles declare Watch companion signing targets while default stays opt-in", () => {
   const { build } = require("../eas.json");
   const config = require("../app.config");
   const input = { config: require("../app.json").expo };
@@ -13,9 +13,10 @@ test("only the Watch TestFlight profile declares a companion signing target", ()
     delete process.env.NANBO_WATCH;
     const phone = config(input);
     assert.equal(phone.extra.eas.build?.experimental?.ios?.appExtensions, undefined);
+    assert.equal(build.production.env.NANBO_WATCH, "1");
     assert.equal(build.watchflight.extends, "production");
     assert.equal(build.watchflight.environment, "production");
-    process.env.NANBO_WATCH = build.watchflight.env.NANBO_WATCH;
+    process.env.NANBO_WATCH = build.production.env.NANBO_WATCH;
     const watch = config(input);
     assert.equal(watch.extra.eas.projectId, phone.extra.eas.projectId);
     assert.deepEqual(watch.extra.eas.build.experimental.ios.appExtensions, [

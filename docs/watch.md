@@ -1,6 +1,6 @@
-# Watch単体での支出入力（TestFlight検証中、App Store版には未同梱）
+# Watch単体での支出入力・Siri連携・文字盤アイコン（1.1.0 より App Store 版同梱）
 
-Watchアプリは `NANBO_WATCH=1` のときだけ同梱する。通常の `production` ビルド（App Store版）には含めない。TestFlightでの実機確認は EAS の `watchflight` プロファイル（`production` を継承し `NANBO_WATCH=1` を付けるだけ）で行い、App Storeへの公開・審査提出はしない。ローカルでは新規の開発用iOSプロジェクト生成時に `NANBO_WATCH=1` を指定する。既存の生成済みプロジェクトは変数だけでは切り替わらない。MacでwatchOS 10以上のターゲット、アイコン、署名とバージョンの一致を確認する。
+Watchアプリ・iPhone Siri連携・文字盤コンプリケーション（WidgetKit）は `NANBO_WATCH=1` のとき同梱する。`1.1.0` より EAS の `production` プロファイル（App Store 版）に `NANBO_WATCH=1` を含めて正式同梱する（`watchflight` プロファイルも `production` 継承で互換維持）。ローカル開発では新規の開発用iOSプロジェクト生成時に `NANBO_WATCH=1` を指定して opt-in できる。既存の生成済みプロジェクトは変数だけでは切り替わらない。watchOS 10以上のターゲット、アイコン、署名とバージョンの一致を確認する。
 
 初回はペアのiPhoneでNANBOにログインしタブ画面を開く。既定口座と支出カテゴリが届いたらiPhoneを切断し、WatchのSiriで「なんぼで家計簿」→「何にいくら使いましたか？」→「スーパーで3,280円」と話すか、アプリを開いて「手入力」から金額・カテゴリ・内訳・店舗を選んで保存する。Siriの認識精度や初回許可はwatchOSと端末設定に依存する。再起動して同期待ち一覧を確認し、再接続後にiPhoneでNANBOを開き、同期後に一覧から消えること、履歴1件と残高の差額を確認する。送受信は即時とは限らない。
 
@@ -26,4 +26,4 @@ Watchアプリは `NANBO_WATCH=1` のときだけ同梱する。通常の `produ
 
 AI推測はiPhoneのNANBOが起動中（ログイン済みでWatch連携の監視中）のときだけ応答する。iPhoneアプリが終了している場合、OSがバックグラウンド起動しても応答は返らずローカル推測になる。FoundationModelsはiOS 26以降のためiPhoneアプリはweak linkする。
 
-変更範囲はWatchアプリ、ペア通信、同期処理、テスト、TestFlight用の `watchflight` プロファイル。認証、Rules、既存フォーム、課金、App Store版の同梱設定は変更しない。テスト・型検査・lint・構造検査の後に独立監査。実機での画面、音声入力、保護ファイル、通信、世帯切替、プライバシーと残高の人間レビューを公開前に行う。
+変更範囲はWatchアプリ、WidgetKit拡張、iPhone Siri連携、ペア通信、同期処理、テスト、EAS の `production` / `watchflight` プロファイル。認証、Rules、既存フォーム、課金は変更しない。テスト・型検査・lint・構造検査の後に独立監査。実機での画面、音声入力、文字盤アイコン、保護ファイル、通信、世帯切替、プライバシーと残高の確認を経て公開する。

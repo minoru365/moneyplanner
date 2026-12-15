@@ -6,9 +6,9 @@
 
 作業完了時は、変更内容に応じて [開発者向けドキュメント](docs/development.md) と、関連する設計・運用ドキュメントの更新要否を確認する。
 
-## Apple Watch（開発中）
+## Apple Watch・Siri対応（1.1.0 正式同梱）
 
-[Watch単体での支出記録と後同期](docs/watch.md) はApp Store版には未同梱。TestFlight（`watchflight` プロファイル）で実機検証中。手入力・店舗の新規入力・要確認の選び直し・Apple Intelligence推測の実機確認と、プライバシー・残高の人間レビューが未完了。
+[Watch単体での支出記録・Siri連携・文字盤アイコン](docs/watch.md) は TestFlight（build 55）での実機確認を経て、`1.1.0` から `production`（App Store版）へ正式同梱する構成に移行。App Store 掲載文言・Watchスクリーンショット・`1.1.0` ビルド提出準備中。
 
 ## アプリ概要
 
@@ -28,7 +28,7 @@
 - 家族共有: 世帯単位、Cloud Firestore + Apple Sign-In（Phase 3実装および既存機能検証は完了。現行NANBOの次回TestFlight確認は未完了）
 - 招待QRコード: 招待コードを設定タブ・世帯作成画面でQR表示し、参加画面でカメラ読み取りできる（2026-07-03実装。生成は純JS `lib/inviteQr.ts`、読み取りは expo-camera を遅延ロード）
 
-### 画面構成（タブ4つ）
+### 画面構成（タブ5つ）
 
 | タブ             | 内容                              |
 | ---------------- | --------------------------------- |
@@ -36,6 +36,7 @@
 | 履歴             | リスト表示 / カレンダービュー     |
 | 集計             | 月次・年次・カテゴリ別 + 予算進捗 |
 | 設定             | カテゴリ管理・CSV入出力・世帯管理・履歴の表示設定 |
+| ヘルプ（？）     | アプリの基本操作・Apple Watch／Siri の使い方ガイド |
 
 > ライフプラン（旧計画タブ）は廃止しました。詳細は [docs/decisions/plan-feature-retirement.md](docs/decisions/plan-feature-retirement.md) を参照。
 
