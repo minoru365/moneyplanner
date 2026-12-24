@@ -1,6 +1,5 @@
 import { query, where } from "@react-native-firebase/firestore";
-import { useIsFocused } from "@react-navigation/native";
-import { useFocusEffect } from "expo-router";
+import { useFocusEffect, useIsFocused } from "expo-router";
 import React, {
     useCallback,
     useEffect,

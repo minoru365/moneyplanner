@@ -3166,7 +3166,11 @@ const styles = StyleSheet.create({
   chipText: { fontSize: 13, fontWeight: "600" },
   emptyText: { fontSize: 13, marginBottom: 8 },
   editorOverlay: {
-    ...StyleSheet.absoluteFillObject,
+    position: "absolute",
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
     backgroundColor: "rgba(0,0,0,0.45)",
     justifyContent: "flex-end",
   },

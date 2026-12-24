@@ -29,5 +29,6 @@ export async function signInWithCredential() {
 }
 
 export async function reauthenticateWithCredential() {}
+export async function revokeToken() {}
 export async function deleteUser() {}
 export async function signOut() {}

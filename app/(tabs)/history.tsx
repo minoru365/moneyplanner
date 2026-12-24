@@ -1408,7 +1408,7 @@ export default function HistoryScreen() {
           }
           ListEmptyComponent={
             // 検索中は ProgressOverlay が出るので、一覧側には何も出さない。
-            searchResultsPending || paginatedLoadingInitial ? null : (
+            searchResultsPending || paginatedLoadingInitial ? undefined : (
               <Text style={[styles.emptyText, { color: colors.subText }]}>
                 {hiddenFutureCount > 0
                   ? `記録がありません（未来の日付の${hiddenFutureCount}件は非表示です）`
@@ -1421,7 +1421,7 @@ export default function HistoryScreen() {
               <Text style={[styles.emptyText, { color: colors.subText }]}>
                 読み込み中…
               </Text>
-            ) : null
+            ) : undefined
           }
         />
       ) : (

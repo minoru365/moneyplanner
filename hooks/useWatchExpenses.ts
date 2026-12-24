@@ -28,7 +28,8 @@ export function useWatchExpenses(uid?: string, householdId?: string | null, revo
       }
     }
     const events = new NativeEventEmitter(bridge);
-    const messages = events.addListener("NanboRequest", (json: string) => {
+    const messages = events.addListener("NanboRequest", (json: unknown) => {
+      if (typeof json !== "string") return;
       const generation = ++epoch;
       const live = () => !disposed && generation === epoch && AppState.currentState === "active";
       work = work.then(async () => {

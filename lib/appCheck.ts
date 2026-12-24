@@ -1,20 +1,10 @@
 import { getApp } from "@react-native-firebase/app";
-import * as appCheckModule from "@react-native-firebase/app-check";
 import {
-    initializeAppCheck,
-    type ReactNativeFirebaseAppCheckProvider,
+  initializeAppCheck,
+  ReactNativeFirebaseAppCheckProvider,
 } from "@react-native-firebase/app-check";
 
 import { buildAppCheckProviderOptions } from "./appCheckConfig";
-
-// パッケージルートが ReactNativeFirebaseAppCheckProvider を「型」として再エクスポート
-// しており、名前でimportするとクラス実体（値）に解決されない。実行時には値が
-// エクスポートされているため、名前空間import経由でコンストラクタを取り出す。
-const ProviderCtor = (
-  appCheckModule as unknown as {
-    ReactNativeFirebaseAppCheckProvider: new () => ReactNativeFirebaseAppCheckProvider;
-  }
-).ReactNativeFirebaseAppCheckProvider;
 
 let appCheckInitPromise: Promise<void> | null = null;
 
@@ -23,18 +13,24 @@ export function initAppCheck(): Promise<void> {
     return appCheckInitPromise;
   }
 
-  const provider = new ProviderCtor();
-  provider.configure(
-    buildAppCheckProviderOptions(
-      __DEV__,
-      process.env.EXPO_PUBLIC_FIREBASE_APP_CHECK_DEBUG_TOKEN,
-    ),
-  );
+  // @react-native-firebase/app-check v26+ の initializeAppCheck は同期返却で、
+  // オプション不正は同期例外を投げる。async IIFE で包むことで同期・非同期いずれの
+  // 失敗も waitForAppCheckReadiness が捕捉できる Promise 契約を維持する。
+  const promise = (async () => {
+    const provider = new ReactNativeFirebaseAppCheckProvider();
+    provider.configure(
+      buildAppCheckProviderOptions(
+        __DEV__,
+        process.env.EXPO_PUBLIC_FIREBASE_APP_CHECK_DEBUG_TOKEN,
+      ),
+    );
 
-  appCheckInitPromise = initializeAppCheck(getApp(), {
-    provider,
-    isTokenAutoRefreshEnabled: true,
-  }).then(() => undefined);
+    initializeAppCheck(getApp(), {
+      provider,
+      isTokenAutoRefreshEnabled: true,
+    });
+  })();
 
-  return appCheckInitPromise;
+  appCheckInitPromise = promise;
+  return promise;
 }
