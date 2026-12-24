@@ -56,11 +56,21 @@
 - Cloud Firestore（expo-sqliteから完全移行済み）
 - Apple Sign-In + 招待コードによる世帯共有
 - React Native Firebase（ネイティブSDK）+ expo-dev-client
-- Expo SDK 54 / React Native 0.81.5
+- Expo SDK 58 / React Native 0.88.2
 
 ---
 
 ## 開発フェーズ
+
+### 2026-12-24 iOS 27 / Xcode 27 対応（Expo SDK 58・RNFirebase v27・expo-file-system 新 API 移行）
+
+- [x] Expo SDK 54 → 58（`~58.1.5`）・React Native `0.88.2`・`@react-native-firebase/*` `^27.2.0`・`expo-iap` `^6.8.0` へ更新（詳細は [docs/decisions/expo-sdk-58-ios27-migration.md](docs/decisions/expo-sdk-58-ios27-migration.md)）
+- [x] RNFirebase v27 の SPM 移行に合わせて `expo-build-properties.ios.useFrameworks` を `"dynamic"` へ切替し、旧 `plugins/withRNFirebaseStaticFramework.js` を撤去
+- [x] Expo Router 58（`@react-navigation/*` 直接 import 廃止）・`lib/appCheck.ts`（`initializeAppCheck` 同期化）・`lib/auth.ts`（modular `revokeToken`）・RN 0.88（`StyleSheet.absoluteFillObject` 撤去、`IconSymbol` 型整合）へ対応
+- [x] `expo-file-system/legacy`（6ファイル＋Web モック）を新 `File` / `Paths` API へ移行
+- [x] ローカル検証（`expo-doctor` 20/20、`tsc`・`lint`・全 413 ユニットテスト・Firestore Rules 45 件・依存互換 9 件・Watch 構造 11 件・iOS バンドル出力・Web UI プレビュー 6 画面目視）および独立監査（Codex `gpt-6.2-sol`・条件付き合格、コード指摘 2 件反映・再検証済み）を通過
+- [ ] EAS クラウドビルド（Xcode 27 / iOS 27・watchOS 27 SDK）で 3 ターゲット署名・SPM リンク成功を確認する
+- [ ] iOS 27 実機 iPhone・Apple Watch で定型 7 項目、旧版からの上書き更新・既存設定/購入権限/世帯スコープ引継ぎ、Liquid Glass 表示、App Check コールド起動・通信復帰、Apple トークン失効、CSV 出力/取込・IAP 購入/復元、バックグラウンド復帰、Watch オフライン保存→再接続重複防止、Siri コールド起動、Widget 初回表示/更新を確認する
 
 ### 2026-12-11 起動時の世帯確認キャッシュ先出し・キャッシュ無し案内UI・Web UIプレビュー
 
@@ -445,13 +455,13 @@ AI活用、外部ツール、レビュー、知見退避ルールの詳細は [d
 
 | 用途           | パッケージ                                          |
 | -------------- | --------------------------------------------------- |
-| フレームワーク | Expo SDK 54 / React Native 0.81.5                   |
-| ルーティング   | expo-router v6                                      |
+| フレームワーク | Expo SDK 58 / React Native 0.88.2                   |
+| ルーティング   | expo-router v58                                     |
 | DB             | Cloud Firestore（世帯単位のリアルタイム同期）       |
 | 認証           | Apple Sign-In + Firebase Auth                       |
 | Firebase       | @react-native-firebase/app/auth/firestore/app-check |
 | ビルド         | expo-dev-client + EAS Build / TestFlight            |
-| CSV出力        | expo-file-system/legacy + expo-sharing              |
+| CSV出力        | expo-file-system + expo-sharing                     |
 | 課金           | expo-iap（CSVインポート解放の非消耗型IAP）          |
 | 招待QR         | expo-camera（読み取り）+ qrcode-generator（生成）   |
 | 日付入力       | @react-native-community/datetimepicker              |

@@ -1,4 +1,4 @@
-import * as FileSystem from "expo-file-system/legacy";
+import { File, Paths } from "expo-file-system";
 
 import {
   parseHistoryDisplayPreference,
@@ -8,15 +8,15 @@ import {
 
 const HISTORY_DISPLAY_PREFERENCE_FILE = "history-display-preference.json";
 
-function preferenceFileUri(): string {
-  return `${FileSystem.documentDirectory}${HISTORY_DISPLAY_PREFERENCE_FILE}`;
+function preferenceFile(): File {
+  return new File(Paths.document, HISTORY_DISPLAY_PREFERENCE_FILE);
 }
 
 export async function loadHistoryDisplayPreference(): Promise<HistoryDisplayPreference | null> {
   try {
-    const info = await FileSystem.getInfoAsync(preferenceFileUri());
-    if (!info.exists) return null;
-    const raw = await FileSystem.readAsStringAsync(preferenceFileUri());
+    const file = preferenceFile();
+    if (!file.exists) return null;
+    const raw = await file.text();
     return parseHistoryDisplayPreference(raw);
   } catch {
     return null;
@@ -27,10 +27,7 @@ export async function saveHistoryDisplayPreference(
   preference: HistoryDisplayPreference,
 ): Promise<void> {
   try {
-    await FileSystem.writeAsStringAsync(
-      preferenceFileUri(),
-      serializeHistoryDisplayPreference(preference),
-    );
+    await preferenceFile().write(serializeHistoryDisplayPreference(preference));
   } catch {
     // 保存失敗は致命的でないため無視（次回起動時はデフォルト）
   }

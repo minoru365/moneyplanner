@@ -1,6 +1,6 @@
 # moneyplanner — GitHub Copilot 指示
 
-世帯向けiPhone家計簿アプリ（Expo SDK 54 / React Native）。詳細仕様は [PLAN.md](../PLAN.md)、構成/データ方針は [ARCHITECTURE.md](../ARCHITECTURE.md)、AI運用ルールは [docs/ai-development.md](../docs/ai-development.md) を参照する。
+世帯向けiPhone家計簿アプリ（Expo SDK 58 / React Native）。詳細仕様は [PLAN.md](../PLAN.md)、構成/データ方針は [ARCHITECTURE.md](../ARCHITECTURE.md)、AI運用ルールは [docs/ai-development.md](../docs/ai-development.md) を参照する。
 
 ## 最優先ルール
 

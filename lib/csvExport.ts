@@ -1,4 +1,4 @@
-import * as FileSystem from "expo-file-system/legacy";
+import { EncodingType, File, Paths } from "expo-file-system";
 import * as Sharing from "expo-sharing";
 
 import { buildCsvRowsFromTransactions } from "./csvExportRows";
@@ -13,23 +13,29 @@ export async function exportCSV(transactions?: Transaction[]) {
   const csvBase64 = buildCsvUtf8Base64(csvRows);
   const dateStr = new Date().toISOString().split("T")[0];
   const filename = `moneyplanner_${dateStr}.csv`;
-  // 家計データ全件を含むファイルを端末に残さないよう、documentDirectory ではなく
-  // cacheDirectory へ書き出し、共有完了（キャンセル含む）後に削除する。
-  const path = `${FileSystem.cacheDirectory}${filename}`;
+  // 家計データ全件を含むファイルを端末に残さないよう、Paths.document ではなく
+  // Paths.cache へ書き出し、共有完了（キャンセル含む）後に削除する。
+  const file = new File(Paths.cache, filename);
 
-  await FileSystem.writeAsStringAsync(path, csvBase64, {
-    encoding: FileSystem.EncodingType.Base64,
+  await file.write(csvBase64, {
+    encoding: EncodingType.Base64,
   });
 
   try {
     if (await Sharing.isAvailableAsync()) {
-      await Sharing.shareAsync(path, {
+      await Sharing.shareAsync(file.uri, {
         mimeType: "text/csv",
         dialogTitle: "CSVを共有",
         UTI: "public.comma-separated-values-text",
       });
     }
   } finally {
-    await FileSystem.deleteAsync(path, { idempotent: true }).catch(() => {});
+    try {
+      if (file.exists) {
+        file.delete();
+      }
+    } catch {
+      // 一時ファイル削除失敗は無視
+    }
   }
 }

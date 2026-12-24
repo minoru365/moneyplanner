@@ -29,7 +29,10 @@ export function initAppCheck(): Promise<void> {
       provider,
       isTokenAutoRefreshEnabled: true,
     });
-  })();
+  })().catch((error) => {
+    appCheckInitPromise = null;
+    throw error;
+  });
 
   appCheckInitPromise = promise;
   return promise;

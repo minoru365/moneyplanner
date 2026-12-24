@@ -463,16 +463,16 @@ moneyplanner/
 
 | 用途           | パッケージ                                          | バージョン                 |
 | -------------- | --------------------------------------------------- | -------------------------- |
-| フレームワーク | Expo                                                | ~54.0.0                    |
-| UI             | React Native                                        | 0.81.5                     |
-| ルーティング   | expo-router                                         | ~6.0.23                    |
+| フレームワーク | Expo                                                | ~58.1.5                    |
+| UI             | React Native                                        | 0.88.2                     |
+| ルーティング   | expo-router                                         | ~58.1.2                    |
 | DB             | Cloud Firestore                                     | 世帯単位のリアルタイム同期 |
 | 認証           | Apple Sign-In + Firebase Auth                       | 世帯共有                   |
-| Firebase       | @react-native-firebase/app/auth/firestore/app-check | ネイティブSDK              |
+| Firebase       | @react-native-firebase/app/auth/firestore/app-check | ^27.2.0（ネイティブSDK）   |
 | ビルド         | expo-dev-client + EAS Build / TestFlight            | iOS実機検証                |
-| CSV出力        | expo-file-system/legacy                             | ~19.0.21                   |
-| 共有           | expo-sharing                                        | ~14.0.8                    |
-| 課金           | expo-iap（非消耗型IAP: CSVインポート解放）          | ^4.3.6                     |
-| 招待QR         | expo-camera（読み取り）/ qrcode-generator（生成）   | ~17.0.10 / ^2.0.4          |
-| 日付入力       | @react-native-community/datetimepicker              | 8.4.4                      |
-| アニメーション | react-native-reanimated                             | ~4.1.1                     |
+| CSV出力        | expo-file-system                                    | ~58.0.18                   |
+| 共有           | expo-sharing                                        | ~58.0.25                   |
+| 課金           | expo-iap（非消耗型IAP: CSVインポート解放）          | ^6.8.0                     |
+| 招待QR         | expo-camera（読み取り）/ qrcode-generator（生成）   | ~58.0.15 / ^2.0.4          |
+| 日付入力       | @react-native-community/datetimepicker              | 9.2.1                      |
+| アニメーション | react-native-reanimated                             | 4.7.1                      |

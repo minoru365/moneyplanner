@@ -24,10 +24,6 @@ const WEB_PREVIEW_MOCKS = {
     __dirname,
     "scripts/ui-preview-web/mocks/fileSystem.js",
   ),
-  "expo-file-system/legacy": path.resolve(
-    __dirname,
-    "scripts/ui-preview-web/mocks/fileSystem.js",
-  ),
   "expo-apple-authentication": path.resolve(
     __dirname,
     "scripts/ui-preview-web/mocks/emptyModule.js",

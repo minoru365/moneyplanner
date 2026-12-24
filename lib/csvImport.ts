@@ -1,5 +1,5 @@
 import * as DocumentPicker from "expo-document-picker";
-import * as FileSystem from "expo-file-system/legacy";
+import { File } from "expo-file-system";
 
 import { decodeCsvTextFromBase64 } from "./csvEncoding";
 import { CsvImportError, parseImportCsv } from "./csvImportParse";
@@ -39,9 +39,7 @@ export async function prepareCsvImport(): Promise<CsvImportPrepareResult> {
     return { status: "cancelled" };
   }
 
-  const encoded = await FileSystem.readAsStringAsync(picked.assets[0].uri, {
-    encoding: FileSystem.EncodingType.Base64,
-  });
+  const encoded = await new File(picked.assets[0].uri).base64();
 
   const text = decodeCsvTextFromBase64(encoded);
   if (!text) {
