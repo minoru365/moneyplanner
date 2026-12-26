@@ -198,6 +198,7 @@ function createSeedStore() {
     breakdownId = null,
     storeName = "",
     memo = "",
+    points = 0,
   }) => {
     const id = `tx-demo-${String(txSeq++).padStart(3, "0")}`;
     const acc = accMap.get(accountId);
@@ -206,6 +207,7 @@ function createSeedStore() {
     put(`${HOUSEHOLD_PREFIX}/transactions/${id}`, {
       date,
       amount,
+      ...(type === "expense" && points > 0 ? { points } : {}),
       type,
       accountId,
       accountNameSnapshot: acc?.name ?? "家計",
@@ -232,22 +234,23 @@ function createSeedStore() {
   };
 
   const currentMonthItems = [
-    { date: d(0), amount: 4680, type: "expense", accountId: "default", categoryId: "cat-food", breakdownId: "bd-grocery", storeName: "ライフ", memo: "週末のまとめ買い" },
-    { date: d(0), amount: 680, type: "expense", accountId: "acc-wallet", categoryId: "cat-dining", breakdownId: "bd-cafe", storeName: "スターバックス", memo: "カフェラテ" },
-    { date: d(1), amount: 2480, type: "expense", accountId: "default", categoryId: "cat-daily", breakdownId: "bd-drug", storeName: "マツモトキヨシ", memo: "洗剤・歯磨き粉" },
-    { date: d(2), amount: 6850, type: "expense", accountId: "default", categoryId: "cat-food", breakdownId: "bd-grocery", storeName: "オーケーストア", memo: "野菜・肉・牛乳" },
+    { date: d(0), amount: 0, points: 500, type: "expense", accountId: "acc-wallet", categoryId: "cat-dining", breakdownId: "bd-cafe", storeName: "こもれび珈琲", memo: "全額ポイント払い" },
+    { date: d(0), amount: 4680, points: 200, type: "expense", accountId: "default", categoryId: "cat-food", breakdownId: "bd-grocery", storeName: "まるやスーパー", memo: "週末のまとめ買い" },
+    { date: d(0), amount: 680, type: "expense", accountId: "acc-wallet", categoryId: "cat-dining", breakdownId: "bd-cafe", storeName: "こもれび珈琲", memo: "カフェラテ" },
+    { date: d(1), amount: 2480, points: 150, type: "expense", accountId: "default", categoryId: "cat-daily", breakdownId: "bd-drug", storeName: "ひまわり薬局", memo: "洗剤・歯磨き粉" },
+    { date: d(2), amount: 6850, type: "expense", accountId: "default", categoryId: "cat-food", breakdownId: "bd-grocery", storeName: "みどり青果", memo: "野菜・肉・牛乳" },
     { date: d(3), amount: 5400, type: "expense", accountId: "default", categoryId: "cat-dining", breakdownId: "bd-dinner", storeName: "トラットリア花", memo: "家族でディナー" },
-    { date: d(4), amount: 1980, type: "expense", accountId: "acc-wallet", categoryId: "cat-hobby", breakdownId: "bd-book", storeName: "丸善", memo: "料理本" },
-    { date: d(5), amount: 3200, type: "expense", accountId: "default", categoryId: "cat-transit", breakdownId: "bd-train", storeName: "Suicaチャージ", memo: "" },
-    { date: d(6), amount: 8420, type: "expense", accountId: "default", categoryId: "cat-food", breakdownId: "bd-grocery", storeName: "イオン", memo: "お米5kg・調味料" },
-    { date: d(7), amount: 2800, type: "expense", accountId: "acc-wallet", categoryId: "cat-dining", breakdownId: "bd-lunch", storeName: "大戸屋", memo: "二人でランチ" },
-    { date: d(8), amount: 4940, type: "expense", accountId: "default", categoryId: "cat-daily", breakdownId: "bd-home", storeName: "無印良品", memo: "収納ケース・タオル" },
-    { date: d(9), amount: 9850, type: "expense", accountId: "default", categoryId: "cat-utility", breakdownId: "bd-elec", storeName: "東京電力", memo: "電気代" },
-    { date: d(10), amount: 6120, type: "expense", accountId: "default", categoryId: "cat-utility", breakdownId: "bd-gas", storeName: "東京ガス", memo: "ガス代" },
-    { date: d(11), amount: 11200, type: "expense", accountId: "default", categoryId: "cat-food", breakdownId: "bd-grocery", storeName: "コストコ", memo: "肉・冷凍食品ストック" },
+    { date: d(4), amount: 1980, type: "expense", accountId: "acc-wallet", categoryId: "cat-hobby", breakdownId: "bd-book", storeName: "つばめ書店", memo: "料理本" },
+    { date: d(5), amount: 3200, type: "expense", accountId: "default", categoryId: "cat-transit", breakdownId: "bd-train", storeName: "交通ICチャージ", memo: "" },
+    { date: d(6), amount: 8420, type: "expense", accountId: "default", categoryId: "cat-food", breakdownId: "bd-grocery", storeName: "あおばストア", memo: "お米5kg・調味料" },
+    { date: d(7), amount: 2800, type: "expense", accountId: "acc-wallet", categoryId: "cat-dining", breakdownId: "bd-lunch", storeName: "あさひ食堂", memo: "二人でランチ" },
+    { date: d(8), amount: 4940, type: "expense", accountId: "default", categoryId: "cat-daily", breakdownId: "bd-home", storeName: "暮らし雑貨店", memo: "収納ケース・タオル" },
+    { date: d(9), amount: 9850, type: "expense", accountId: "default", categoryId: "cat-utility", breakdownId: "bd-elec", storeName: "みどり電力", memo: "電気代" },
+    { date: d(10), amount: 6120, type: "expense", accountId: "default", categoryId: "cat-utility", breakdownId: "bd-gas", storeName: "みなとガス", memo: "ガス代" },
+    { date: d(11), amount: 11200, type: "expense", accountId: "default", categoryId: "cat-food", breakdownId: "bd-grocery", storeName: "まるやスーパー", memo: "肉・冷凍食品ストック" },
     { date: d(12), amount: 8520, type: "expense", accountId: "default", categoryId: "cat-dining", breakdownId: "bd-dinner", storeName: "焼肉さくら", memo: "お祝い外食" },
-    { date: d(13), amount: 6620, type: "expense", accountId: "default", categoryId: "cat-hobby", breakdownId: "bd-movie", storeName: "TOHOシネマズ", memo: "映画鑑賞・ポップコーン" },
-    { date: d(14), amount: 16130, type: "expense", accountId: "default", categoryId: "cat-food", breakdownId: "bd-bento", storeName: "ライフ", memo: "食材・お弁当" },
+    { date: d(13), amount: 6620, type: "expense", accountId: "default", categoryId: "cat-hobby", breakdownId: "bd-movie", storeName: "さくらシネマ", memo: "映画鑑賞・ポップコーン" },
+    { date: d(14), amount: 16130, type: "expense", accountId: "default", categoryId: "cat-food", breakdownId: "bd-bento", storeName: "まるやスーパー", memo: "食材・お弁当" },
     { date: ymd(curY, curM, 1), amount: 115000, type: "expense", accountId: "default", categoryId: "cat-housing", breakdownId: "bd-rent", storeName: "", memo: "家賃引き落とし" },
     { date: ymd(curY, curM, Math.min(curD, 25)), amount: 345000, type: "income", accountId: "default", categoryId: "cat-salary", memo: "月次給与" },
     { date: ymd(curY, curM, Math.min(curD, 15)), amount: 28000, type: "income", accountId: "acc-savings", categoryId: "cat-side", memo: "フリマ売上" },
@@ -291,11 +294,12 @@ function createSeedStore() {
     addSeedTx({
       date: ymd(curY, m, 12),
       amount: 46000 + vary,
+      points: m % 2 === 0 ? 450 : 300,
       type: "expense",
       accountId: "default",
       categoryId: "cat-food",
       breakdownId: "bd-grocery",
-      storeName: "ライフ",
+      storeName: "まるやスーパー",
       memo: "食費まとめ",
     });
     addSeedTx({
@@ -305,7 +309,7 @@ function createSeedStore() {
       accountId: "default",
       categoryId: "cat-utility",
       breakdownId: "bd-elec",
-      storeName: "東京電力",
+      storeName: "みどり電力",
       memo: "水道光熱費",
     });
     addSeedTx({
@@ -315,7 +319,7 @@ function createSeedStore() {
       accountId: "acc-wallet",
       categoryId: "cat-dining",
       breakdownId: "bd-lunch",
-      storeName: "大戸屋",
+      storeName: "あさひ食堂",
       memo: "外食・カフェ",
     });
   }

@@ -386,18 +386,31 @@ export default function TransactionEditor({
                 {amountDisplay.replace(/^¥/, "") || "0"}
               </Text>
             </View>
-            {type === "expense" && points > 0 && (
-              <Text
+            {type === "expense" && points > 0 ? (
+              <View
                 style={{
-                  color: colors.subText,
-                  fontSize: 14,
-                  fontWeight: "600",
-                  marginTop: 2,
+                  alignSelf: "flex-start",
+                  backgroundColor: colors.tintSoft,
+                  borderRadius: 8,
+                  paddingHorizontal: 8,
+                  paddingVertical: 2,
+                  marginTop: 4,
+                  overflow: "hidden",
                 }}
               >
-                P {points.toLocaleString("ja-JP")}
-              </Text>
-            )}
+                <Text
+                  style={{
+                    color: colors.tint,
+                    fontSize: 13,
+                    lineHeight: 18,
+                    fontWeight: "700",
+                    fontVariant: ["tabular-nums"],
+                  }}
+                >
+                  P {points.toLocaleString("ja-JP")}
+                </Text>
+              </View>
+            ) : null}
           </TouchableOpacity>
 
           <View
@@ -749,6 +762,7 @@ export default function TransactionEditor({
           placeholder="¥0"
           colors={colors}
           allowOperators={!editingPoints}
+          emptyValue={editingPoints ? null : 0}
           useNativeModal={!isInsideModal}
           onChange={
             editingPoints

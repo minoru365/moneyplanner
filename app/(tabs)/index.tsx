@@ -450,7 +450,9 @@ export default function RecordScreen() {
         "エラー",
         amount !== null && amount > MAX_TRANSACTION_AMOUNT
           ? `金額が上限（${MAX_TRANSACTION_AMOUNT.toLocaleString("ja-JP")}円）を超えています`
-          : "金額を入力するか、メモを入力してください",
+          : type === "expense"
+            ? "金額・メモ・ポイントのいずれかを入力してください"
+            : "金額またはメモを入力してください",
       );
       return;
     }

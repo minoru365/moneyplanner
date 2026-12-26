@@ -1047,7 +1047,9 @@ export default function HistoryScreen() {
         "エラー",
         amount !== null && amount > MAX_TRANSACTION_AMOUNT
           ? `金額が上限（${MAX_TRANSACTION_AMOUNT.toLocaleString("ja-JP")}円）を超えています`
-          : "金額を入力するか、メモを入力してください",
+          : editType === "expense"
+            ? "金額・メモ・ポイントのいずれかを入力してください"
+            : "金額またはメモを入力してください",
       );
       return;
     }
@@ -1169,7 +1171,7 @@ export default function HistoryScreen() {
         <View
           style={[
             styles.txItem,
-            !!pts && { minHeight: 72 },
+            !!pts && styles.txItemWithPoints,
             {
               backgroundColor: isSelected ? colors.tintSoft : colors.card,
               borderColor: isSelected ? colors.tint : colors.border,
@@ -1242,13 +1244,8 @@ export default function HistoryScreen() {
           </View>
 
           <View style={styles.txTrailing}>
-            <View
-              style={{
-                alignItems: "flex-end",
-                flexShrink: 1,
-                minWidth: pts ? 28 + pts.toLocaleString("ja-JP").length * 7 : 0,
-              }}
-            >
+            <View style={styles.txAmountCol}>
+              {pts ? <View style={styles.txPointsSpacer} /> : null}
               <Text
                 numberOfLines={1}
                 adjustsFontSizeToFit
@@ -1261,26 +1258,21 @@ export default function HistoryScreen() {
               >
                 {amountText}
               </Text>
-              {pts && (
-                <Text
-                  numberOfLines={1}
-                  style={{
-                    position: "absolute",
-                    top: "100%",
-                    right: 0,
-                    marginTop: 2,
-                    color: colors.tint,
-                    backgroundColor: colors.tintSoft,
-                    fontSize: 12,
-                    lineHeight: 17,
-                    paddingHorizontal: 5,
-                    borderRadius: 6,
-                    fontWeight: "500",
-                  }}
+              {pts ? (
+                <View
+                  style={[
+                    styles.txPointsBadge,
+                    { backgroundColor: colors.tintSoft },
+                  ]}
                 >
-                  P {pts.toLocaleString("ja-JP")}
-                </Text>
-              )}
+                  <Text
+                    numberOfLines={1}
+                    style={[styles.txPointsText, { color: colors.tint }]}
+                  >
+                    P {pts.toLocaleString("ja-JP")}
+                  </Text>
+                </View>
+              ) : null}
             </View>
             {!isSelectionMode ? (
               <IconSymbol
@@ -1461,9 +1453,9 @@ export default function HistoryScreen() {
             {searchTotals.count}件
           </Text>
           <View style={styles.searchTotalsAmounts}>
-            {pointsOnly ? (
+            {pointsOnly || sumPoints(filteredListTransactions) > 0 ? (
               <Text style={{ color: colors.tint, fontWeight: "700" }}>
-                {sumPoints(filteredListTransactions).toLocaleString()} pt
+                {sumPoints(filteredListTransactions).toLocaleString("ja-JP")} pt
               </Text>
             ) : null}
             {searchTotals.hasIncome ? (
@@ -1504,7 +1496,7 @@ export default function HistoryScreen() {
           style={styles.listFill}
           showsVerticalScrollIndicator={false}
           data={visibleListTransactions}
-          extraData={isSelectionMode ? selectedTxIds : null}
+          extraData={`${isSelectionMode ? selectedTxIds.join(",") : ""}|${accountDisplay}`}
           keyExtractor={(tx) => tx.id}
           renderItem={({ item }) => renderTransactionItem(item)}
           contentContainerStyle={[
@@ -2083,6 +2075,10 @@ const styles = StyleSheet.create({
     gap: 12,
     flex: 1,
   },
+  txItemWithPoints: {
+    paddingVertical: 8,
+    minHeight: 74,
+  },
   txItemShifted: { marginLeft: 2, paddingHorizontal: 12 },
   txMain: { flex: 1, minWidth: 0, gap: 3 },
   txHeaderLine: {
@@ -2118,6 +2114,27 @@ const styles = StyleSheet.create({
     alignItems: "center",
     gap: 6,
     maxWidth: "42%",
+  },
+  txAmountCol: {
+    alignItems: "flex-end",
+    flexShrink: 1,
+  },
+  txPointsSpacer: {
+    height: 22,
+  },
+  txPointsBadge: {
+    marginTop: 3,
+    paddingHorizontal: 6,
+    paddingVertical: 1,
+    borderRadius: 6,
+    alignSelf: "flex-end",
+    overflow: "hidden",
+  },
+  txPointsText: {
+    fontSize: 12,
+    lineHeight: 17,
+    fontWeight: "600",
+    fontVariant: ["tabular-nums"],
   },
   txAmount: {
     fontSize: 16,
