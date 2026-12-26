@@ -15,6 +15,13 @@ const requiredFiles = [
   'site/assets/nanbo-icon.svg',
   'site/assets/favicon.png',
   'site/assets/csv-import.png',
+  'site/assets/shot-summary.png',
+  'site/assets/shot-record.png',
+  'site/assets/shot-icons.png',
+  'site/assets/shot-history.png',
+  'site/assets/shot-yearly-dark.png',
+  'site/assets/shot-watch-home.png',
+  'site/assets/shot-watch-confirm.png',
   '.github/workflows/pages.yml',
 ];
 
@@ -61,6 +68,9 @@ function validatePage(page) {
   if (!/<html\b[^>]*\blang=["']ja["']/i.test(html)) add('html lang must be ja');
   if (!/<meta\b[^>]*charset=["']?utf-8["']?/i.test(html)) add('missing UTF-8 charset');
   if (!/<meta\b[^>]*name=["']viewport["'][^>]*content=["'][^"']+/i.test(html)) add('missing viewport meta');
+  if (!/<meta\b[^>]*name=["']color-scheme["'][^>]*content=["']light dark["']/i.test(html)) {
+    add('missing color-scheme light dark meta');
+  }
   const title = html.match(/<title\b[^>]*>([\s\S]*?)<\/title>/i)?.[1]?.trim();
   if (!title) add('title must be nonempty');
   if ((html.match(/<main\b/gi) || []).length !== 1) add('must contain exactly one main');
@@ -68,6 +78,9 @@ function validatePage(page) {
 
   for (const image of html.matchAll(/<img\b([^>]*)>/gi)) {
     if (!/\balt=["'][^"']*["']/i.test(image[1])) add('every img requires alt text');
+    if (!/\bwidth=["']\d+["']/i.test(image[1]) || !/\bheight=["']\d+["']/i.test(image[1])) {
+      add('every img requires numeric width and height attributes');
+    }
   }
 
   for (const match of html.matchAll(/\b(?:href|src)=["']([^"']+)["']/gi)) {
@@ -94,11 +107,16 @@ for (const claim of [
   'NANBO - みんなの家計簿', '世帯', 'Apple Sign-In', 'Cloud Firestore',
   'CSVエクスポート', '無料', 'CSVインポート', '¥300', '買い切り',
   'Family Sharingでは共有されません',
+  'Apple Watch', 'Siri', 'アイコン', '予算',
 ]) {
   if (!has(home, claim)) fail(`site/index.html: missing required claim: ${claim}`);
 }
 if (!/<section\b[^>]*\bid=["']features["']/i.test(home)) fail('site/index.html: missing features section id');
 if (!/<a\b[^>]*href=["']#features["']/i.test(home)) fail('site/index.html: missing features header link');
+if (!/<section\b[^>]*\bid=["']screens["']/i.test(home)) fail('site/index.html: missing screens section id');
+if (!/<a\b[^>]*href=["']#screens["']/i.test(home)) fail('site/index.html: missing screens header link');
+if (!/<section\b[^>]*\bid=["']watch["']/i.test(home)) fail('site/index.html: missing watch section id');
+if (!/<a\b[^>]*href=["']#watch["']/i.test(home)) fail('site/index.html: missing watch header link');
 if (!/<section\b[^>]*\bid=["']pricing["']/i.test(home)) fail('site/index.html: missing pricing section id');
 if (!/<a\b[^>]*href=["']#pricing["']/i.test(home)) fail('site/index.html: missing pricing header link');
 if (!home.includes(`href="${issuesUrl}"`)) fail('site/index.html: missing exact GitHub Issues URL');

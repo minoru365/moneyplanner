@@ -2,40 +2,250 @@
 <html lang="ja">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="light dark">
+  <meta name="description" content="家族やパートナーと家計を共有できるiPhone・Apple Watch家計簿アプリ「NANBO - みんなの家計簿」。Siri音声入力、36種のカテゴリアイコン、集計バーと月間予算に対応。基本無料。">
   <title>NANBO - みんなの家計簿</title>
   <link rel="icon" href="assets/favicon.png">
   <link rel="apple-touch-icon" href="assets/favicon.png">
   <link rel="stylesheet" href="assets/styles.css">
 </head>
 <body>
-  <header class="site-header"><div class="container header-inner">
-    <a class="brand" href="index.html"><img src="assets/nanbo-icon.svg" alt="NANBOのアイコン">NANBO</a>
-    <nav class="site-nav" aria-label="主要ナビゲーション"><a href="#features">特徴</a><a href="#pricing">料金</a><a href="privacy/">プライバシー</a><a href="support/">サポート</a></nav>
-  </div></header>
+  <header class="site-header">
+    <div class="container header-inner">
+      <a class="brand" href="index.html">
+        <img src="assets/nanbo-icon.svg" alt="" width="34" height="34">
+        <span>NANBO</span>
+      </a>
+      <nav class="site-nav" aria-label="主要ナビゲーション">
+        <a href="#features">特徴</a>
+        <a href="#screens">画面</a>
+        <a href="#watch">Watch・Siri</a>
+        <a href="#pricing">料金</a>
+        <a href="privacy/">プライバシー</a>
+        <a href="support/">サポート</a>
+      </nav>
+    </div>
+  </header>
+
   <main>
-    <section class="hero"><div class="container hero-grid"><div>
-      <p class="eyebrow">iPhone household budget app</p>
-      <h1><span class="title-brand">NANBO</span><span class="title-separator"> - </span><span class="title-product">みんなの家計簿</span></h1>
-      <p class="lead">家族やパートナーと、日々の家計を気持ちよく共有するためのiPhone家計簿アプリです。</p>
-      <a class="support-cta hero-cta" href="https://apps.apple.com/jp/app/nanbo-%E3%81%BF%E3%82%93%E3%81%AA%E3%81%AE%E5%AE%B6%E8%A8%88%E7%B0%BF/id6763791091" target="_blank" rel="noreferrer">App Storeでダウンロード</a>
-    </div><img class="hero-mark" src="assets/nanbo-icon.svg" alt="NANBOのアイコン"></div></section>
-    <section class="section" id="features"><div class="container">
-      <h2>同じ家計を、同じように見られる</h2>
-      <div class="feature-grid">
-        <div><h3>世帯で共有</h3><p>世帯のメンバーと家計簿を共有し、それぞれの記録を確認できます。</p></div>
-        <div><h3>安心してサインイン</h3><p>Apple Sign-Inで始められます。</p></div>
-        <div><h3>リアルタイム同期</h3><p>Cloud Firestoreで、世帯内の変更をリアルタイムに同期します。</p></div>
+    <section class="hero">
+      <div class="container hero-grid">
+        <div class="hero-copy">
+          <p class="eyebrow" lang="en">iPhone &amp; Apple Watch household budget app</p>
+          <h1><span class="title-brand">NANBO</span><span class="title-separator"> - </span><span class="title-product">みんなの家計簿</span></h1>
+          <p class="lead">家族やパートナーと、日々の家計を気持ちよく共有するためのiPhone・Apple Watch家計簿アプリです。外では手元や声でサッと記録、家では集計と予算をひと目で振り返れます。</p>
+          <ul class="hero-pills" role="list">
+            <li>iPhone・Apple Watch</li>
+            <li>Siri音声入力</li>
+            <li>世帯リアルタイム共有</li>
+            <li>基本無料・サブスクなし</li>
+          </ul>
+          <div class="hero-actions">
+            <a class="support-cta" href="https://apps.apple.com/jp/app/nanbo-%E3%81%BF%E3%82%93%E3%81%AA%E3%81%AE%E5%AE%B6%E8%A8%88%E7%B0%BF/id6763791091" target="_blank" rel="noreferrer">App Storeでダウンロード</a>
+            <a class="secondary-cta" href="#screens">アプリ画面を見る</a>
+          </div>
+        </div>
+        <div class="hero-devices">
+          <div class="hero-iphone-frame">
+            <img class="device-iphone" src="assets/shot-summary.png" alt="月次の収入・支出・収支バーとカテゴリ別の予算進捗を表示したNANBOの集計画面" width="540" height="1170" fetchpriority="high">
+          </div>
+          <div class="hero-watch-frame">
+            <img class="device-watch" src="assets/shot-watch-confirm.png" alt="Apple Watchで800円の支出を確認・保存する画面" width="410" height="502">
+          </div>
+        </div>
       </div>
-    </div></section>
-    <section class="section" id="pricing"><div class="container price-layout"><div class="price-copy">
-      <h2>CSVの入出力</h2>
-      <p>コア機能、世帯共有、CSVエクスポートは無料で利用できます。</p>
-      <p>CSVインポートは、非消耗型の買い切りIAPです。価格は¥300で、サブスクリプションではありません。</p>
-      <p>購入の権利は購入したApple IDに紐づきます。Family Sharingでは共有されません。</p>
-    </div><img class="product-shot" src="assets/csv-import.png" alt="CSVインポートの購入確認画面を表示したNANBOのiPhone画面"></div></section>
-    <section class="support-band"><div class="container support-inner"><div><h2>お問い合わせ</h2><p>不具合の報告やご質問は、GitHub Issuesからお寄せください。</p></div><a class="support-cta" href="https://github.com/minoru365/moneyplanner/issues" target="_blank" rel="noreferrer">GitHub Issuesで問い合わせる</a></div></section>
+    </section>
+
+    <section class="section" id="features">
+      <div class="container">
+        <h2>同じ家計を、同じように見られる</h2>
+        <p class="section-lead">ふたりでも家族でも、毎日の記録と振り返りに必要な機能をシンプルに揃えました。</p>
+        <div class="feature-grid">
+          <article class="feature-card">
+            <div class="feature-head">
+              <span class="feature-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+                  <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/>
+                  <circle cx="9" cy="7" r="4"/>
+                  <path d="M22 21v-2a4 4 0 0 0-3-3.87"/>
+                  <path d="M16 3.13a4 4 0 0 1 0 7.75"/>
+                </svg>
+              </span>
+              <h3>世帯でリアルタイム共有</h3>
+            </div>
+            <p>招待コードやQRコードで参加でき、世帯のメンバーと同じ家計簿を共有できます。Cloud Firestoreにより記録・カテゴリ・予算の変更がリアルタイムに同期され、オフライン時の記録も通信復帰後に自動同期されます。</p>
+          </article>
+
+          <article class="feature-card">
+            <div class="feature-head">
+              <span class="feature-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+                  <rect x="6" y="6" width="12" height="12" rx="3"/>
+                  <path d="M9 6V3h6v3"/>
+                  <path d="M9 18v3h6v-3"/>
+                  <path d="M12 10v2l1.5 1"/>
+                </svg>
+              </span>
+              <h3>Apple Watch・Siriで記録</h3>
+            </div>
+            <p>Apple Watch単体で手入力でき、文字盤コンプリケーションから1タップで起動。iPhoneでもWatchでも「Siri、なんぼで家計簿」と声で伝えて確認画面へサッと入力できます（確認なしでは保存されません）。</p>
+          </article>
+
+          <article class="feature-card">
+            <div class="feature-head">
+              <span class="feature-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+                  <path d="M4 20h16"/>
+                  <path d="M7 16V11"/>
+                  <path d="M12 16V6"/>
+                  <path d="M17 16v-4"/>
+                </svg>
+              </span>
+              <h3>集計バーと月間予算</h3>
+            </div>
+            <p>月次・年次の収入・支出・収支を背景のバーグラフで直感的に見比べられます。カテゴリ別に月間予算を設定しておくと、残りの金額や注意・超過がひと目で分かります。</p>
+          </article>
+
+          <article class="feature-card">
+            <div class="feature-head">
+              <span class="feature-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+                  <rect x="3" y="3" width="7" height="7" rx="1.5"/>
+                  <rect x="14" y="3" width="7" height="7" rx="1.5"/>
+                  <rect x="3" y="14" width="7" height="7" rx="1.5"/>
+                  <circle cx="17.5" cy="17.5" r="3.5"/>
+                </svg>
+              </span>
+              <h3>36種のアイコンと選べる配色</h3>
+            </div>
+            <p>6ジャンル36種類のカテゴリアイコンと色で明細を見分けやすく整理（色のみの表示も選択可）。アプリの配色はピオニー／ラベンダーのライト・ダーク4種類から選べます。</p>
+          </article>
+
+          <article class="feature-card">
+            <div class="feature-head">
+              <span class="feature-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+                  <circle cx="11" cy="11" r="7"/>
+                  <path d="m20 20-3.5-3.5"/>
+                  <path d="M8 11h6"/>
+                  <path d="M11 8v6"/>
+                </svg>
+              </span>
+              <h3>迷わない記録・履歴検索</h3>
+            </div>
+            <p>記録画面は収入／支出・金額・メモを上部に固定し、過去に使ったお店を候補表示。履歴はリストとカレンダーを切り替えられ、キーワード・カテゴリ・口座・お店で絞り込めます。</p>
+          </article>
+
+          <article class="feature-card">
+            <div class="feature-head">
+              <span class="feature-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+                  <path d="M12 3 5 6v6c0 4.5 3 8.1 7 9 4-.9 7-4.5 7-9V6l-7-3Z"/>
+                  <path d="m9 12 2 2 4-4"/>
+                </svg>
+              </span>
+              <h3>安心サインインとデータ保護</h3>
+            </div>
+            <p>Apple Sign-Inでかんたんに始められ、メールアドレスや氏名はアプリDBへ恒久保存しません。家計簿データは世帯単位で分離され、開発・分析・広告・外部提供への二次利用は行いません。</p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <section class="section section-alt" id="screens">
+      <div class="container">
+        <h2>毎日の記録から年次の振り返りまで</h2>
+        <p class="section-lead">iOS標準の操作感になじむ画面構成です（画面内の金額・店舗・メンバー名はすべて架空のデモデータです）。</p>
+        <div class="screen-grid">
+          <figure class="screen-card">
+            <img src="assets/shot-record.png" alt="収入・支出切替と金額、メモを上部に固定した記録画面" width="540" height="1170" loading="lazy">
+            <figcaption>
+              <strong>すばやく記録</strong>
+              <span>金額とメモを上部に固定。口座や店舗候補も迷わず選べます。</span>
+            </figcaption>
+          </figure>
+          <figure class="screen-card">
+            <img src="assets/shot-icons.png" alt="6ジャンル36種類からアイコンと色、月次予算を設定できるカテゴリ編集画面" width="540" height="1170" loading="lazy">
+            <figcaption>
+              <strong>カテゴリに色とアイコン</strong>
+              <span>6ジャンル36種類のアイコンと月次予算を世帯で共有できます。</span>
+            </figcaption>
+          </figure>
+          <figure class="screen-card">
+            <img src="assets/shot-history.png" alt="カテゴリアイコン付きの明細リストと検索条件を備えた履歴画面" width="540" height="1170" loading="lazy">
+            <figcaption>
+              <strong>履歴・カレンダー・検索</strong>
+              <span>リストとカレンダーを切り替え、条件検索や一括コピーにも対応。</span>
+            </figcaption>
+          </figure>
+          <figure class="screen-card">
+            <img src="assets/shot-yearly-dark.png" alt="ダーク配色で12ヶ月の収入・支出・収支を背景バー付きで一覧できる年次集計画面" width="540" height="1170" loading="lazy">
+            <figcaption>
+              <strong>年次推移とダーク表示</strong>
+              <span>12ヶ月の収支を背景バーで比較。夜も見やすいダーク配色を用意。</span>
+            </figcaption>
+          </figure>
+        </div>
+      </div>
+    </section>
+
+    <section class="section" id="watch">
+      <div class="container watch-layout">
+        <div class="watch-copy">
+          <h2>外ではWatchと声で、家ではiPhoneで</h2>
+          <p class="section-lead">買い物帰りや移動中のちょっとした支出も、スマホを取り出さずに手元でサッと残せます。</p>
+          <ul class="check-list" role="list">
+            <li>初回にiPhoneで口座・カテゴリを連携すれば、iPhoneが手元にない外出先やオフラインでもApple Watch単体で手入力でき、再接続後に自動同期されます。</li>
+            <li>文字盤コンプリケーション（円形・コーナー・インライン・長方形）に対応し、タップ1回でNANBOを起動できます。</li>
+            <li>iPhone・Apple Watchの日本語Siriに「なんぼで家計簿」と話しかけて金額と内容を伝えると、確認画面へ自動入力されます（確認してから保存）。</li>
+            <li>iOS 26以降のApple Intelligence対応端末では端末内処理でカテゴリ・内訳の推測を補助します（音声や発話テキストは保存しません）。</li>
+          </ul>
+        </div>
+        <div class="watch-pair">
+          <figure class="watch-card">
+            <img src="assets/shot-watch-home.png" alt="手入力ボタンとSiri案内を表示したApple Watchのホーム画面" width="410" height="502" loading="lazy">
+            <figcaption>手入力もSiriも手元から</figcaption>
+          </figure>
+          <figure class="watch-card">
+            <img src="assets/shot-watch-confirm.png" alt="カテゴリや内訳を確認して保存するApple Watchの確認画面" width="410" height="502" loading="lazy">
+            <figcaption>内容を確認してから保存</figcaption>
+          </figure>
+        </div>
+      </div>
+    </section>
+
+    <section class="section section-alt" id="pricing">
+      <div class="container price-layout">
+        <div class="price-copy">
+          <h2>料金とCSVの入出力</h2>
+          <p>コア機能、世帯共有、Apple Watch・Siri連携、CSVエクスポートは無料で利用できます（広告・サブスクリプションなし）。</p>
+          <p>CSVインポートは、非消耗型の買い切りIAPです。価格は¥300で、サブスクリプションではありません。エクスポート済みのCSVや対応形式のCSVから取引データをまとめて取り込めます。</p>
+          <p>購入の権利は購入したApple IDに紐づきます。Family Sharingでは共有されません。購入状態にかかわらず、CSVエクスポートとアカウント削除（全データ削除）はいつでも利用できます。</p>
+        </div>
+        <img class="product-shot" src="assets/csv-import.png" alt="CSVインポートの購入確認画面を表示したNANBOのiPhone画面" width="540" height="1169" loading="lazy">
+      </div>
+    </section>
+
+    <section class="support-band">
+      <div class="container support-inner">
+        <div>
+          <h2>お問い合わせ</h2>
+          <p>使い方はアプリ内の「ヘルプ」タブからいつでも確認できます。不具合の報告やご質問は、GitHub Issuesからお寄せください。</p>
+        </div>
+        <a class="support-cta" href="https://github.com/minoru365/moneyplanner/issues" target="_blank" rel="noreferrer">GitHub Issuesで問い合わせる</a>
+      </div>
+    </section>
   </main>
-  <footer class="site-footer"><div class="container footer-inner"><p class="copyright">NANBO - みんなの家計簿</p><nav class="footer-links" aria-label="フッターナビゲーション"><a href="privacy/">プライバシー</a><a href="support/">サポート</a></nav></div></footer>
+
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <p class="copyright">NANBO - みんなの家計簿</p>
+      <nav class="footer-links" aria-label="フッターナビゲーション">
+        <a href="privacy/">プライバシー</a>
+        <a href="support/">サポート</a>
+      </nav>
+    </div>
+  </footer>
 </body>
 </html>
