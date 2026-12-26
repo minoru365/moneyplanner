@@ -12,7 +12,6 @@ import { IconSymbol } from "@/components/ui/IconSymbol";
 import {
   IosGroupedSection,
   IosListRow,
-  IosScreenHeader,
 } from "@/components/ui/IosPrimitives";
 import type { AppTheme } from "@/constants/Themes";
 import { getHelpSections, SUPPORT_URL } from "@/lib/helpContent";
@@ -59,11 +58,6 @@ export default function HelpContentView({
 
   return (
     <View style={[styles.container, { backgroundColor: colors.background }]}>
-      <IosScreenHeader
-        colors={colors}
-        title="ヘルプ"
-        subtitle="NANBO の基本操作や便利な使い方"
-      />
       <ScrollView
         style={styles.container}
         contentContainerStyle={[

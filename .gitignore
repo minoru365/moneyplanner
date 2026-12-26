@@ -71,8 +71,10 @@ docs/superpowers/
 .ai/
 
 # ローカル専用のAI運用（公開リポジトリへ含めない）
+CLAUDE.md
 CLAUDE.local.md
 .claude/
+.github/copilot-instructions.md
 .devcontainer/
 
 # 実機の画面写真（実データが写りうるため含めない）

@@ -4,9 +4,11 @@ export default undefined;
 
 /**
  * NativeTabs（iOS 27 Liquid Glass フローティングタブバー）の下部余白を返す。
- * 固定フッター（保存ボタン・一括選択バー等）やスクロール末尾がタブバーと重ならないための基準値。
+ * iOS の NativeTabs 配下では `insets.bottom` 自体にタブバー高さが含まれるため、
+ * 固定加算すると二重計上になり下部へ不自然な空白が生じる。呼び出し側が用途別に
+ * +8（固定フッター）や +24（スクロール末尾）を加える基準値としてそのまま返す。
  */
 export function useBottomTabOverflow() {
   const insets = useSafeAreaInsets();
-  return insets.bottom + 76;
+  return insets.bottom;
 }

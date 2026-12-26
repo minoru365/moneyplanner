@@ -129,6 +129,8 @@ function createSeedStore() {
     { id: "cat-housing", name: "住居費", type: "expense", color: "#9C8AC9", icon: "house.fill", isDefault: true, displayOrder: 4 },
     { id: "cat-transit", name: "交通費", type: "expense", color: "#7D8A99", icon: "tram.fill", isDefault: true, displayOrder: 5 },
     { id: "cat-hobby", name: "趣味・娯楽", type: "expense", color: "#8FAE8B", icon: "gamecontroller.fill", isDefault: true, displayOrder: 6 },
+    // アイコン機能より前に作られた既存カテゴリの再現（icon フィールドなし）
+    { id: "cat-medical", name: "医療費", type: "expense", color: "#B07AA1", isDefault: true, displayOrder: 7 },
     { id: "cat-salary", name: "給与所得", type: "income", color: "#54779F", icon: "yensign.circle.fill", isDefault: true, displayOrder: 0 },
     { id: "cat-side", name: "その他収入", type: "income", color: "#6E9E94", icon: "briefcase.fill", isDefault: false, displayOrder: 1 },
   ];
@@ -455,6 +457,19 @@ function queryCollection(colPath, constraints = []) {
   return items;
 }
 
+// 実機の Firestore SDK と同じく、merge なしの新規書き込みに deleteField() が
+// 混ざっていたら拒否する（iOS ではネイティブ例外でアプリごと落ちるため）。
+function assertNoDeleteFieldWithoutMerge(data, options) {
+  if (options?.merge || options?.mergeFields) return;
+  for (const [key, val] of Object.entries(data ?? {})) {
+    if (val && typeof val === "object" && val.__deleteField) {
+      throw new Error(
+        `preview: deleteField() は update か merge 付き set でのみ使えます (${key})`,
+      );
+    }
+  }
+}
+
 function applyFieldTransform(existing, incoming) {
   const next = { ...(existing ?? {}) };
   for (const [key, val] of Object.entries(incoming ?? {})) {
@@ -642,6 +657,7 @@ export function onSnapshot(refOrQuery, optionsOrNext, maybeNext) {
 }
 
 export async function addDoc(colRef, data) {
+  assertNoDeleteFieldWithoutMerge(data);
   const id = `mock-doc-${autoIdSeq++}`;
   const path = `${colRef.path}/${id}`;
   storeDocs.set(path, applyFieldTransform(null, data));
@@ -650,6 +666,7 @@ export async function addDoc(colRef, data) {
 }
 
 export async function setDoc(docRef, data, options) {
+  assertNoDeleteFieldWithoutMerge(data, options);
   const existing = options?.merge ? storeDocs.get(docRef.path) : null;
   storeDocs.set(docRef.path, applyFieldTransform(existing, data));
   notifyListenersForPaths([docRef.path]);
@@ -671,6 +688,7 @@ export function writeBatch() {
   const touchedPaths = [];
   return {
     set(docRef, data, options) {
+      assertNoDeleteFieldWithoutMerge(data, options);
       touchedPaths.push(docRef.path);
       ops.push(() => {
         const existing = options?.merge ? storeDocs.get(docRef.path) : null;
@@ -703,6 +721,7 @@ export async function runTransaction(_db, updateFn) {
   const result = await updateFn({
     get: async (ref) => makeDocSnap(ref.id, getEffectiveDocData(ref.path), false),
     set(docRef, data, options) {
+      assertNoDeleteFieldWithoutMerge(data, options);
       touchedPaths.push(docRef.path);
       ops.push(() => {
         const existing = options?.merge ? storeDocs.get(docRef.path) : null;

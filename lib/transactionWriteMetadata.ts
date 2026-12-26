@@ -38,3 +38,16 @@ export function buildTransactionWriteMetadata(
     storeName: input.storeName?.trim() ?? "",
   };
 }
+
+/**
+ * 取引の新規作成（merge なしの set）用のアイコンスナップショット。
+ * アイコン未設定ならキーごと省く。merge なしの set に deleteField() を渡すと、
+ * iOS の Firestore SDK がネイティブ例外を投げてアプリごと落ちるため使わない。
+ */
+export function buildCategoryIconSnapshotForCreate(
+  metadata: Pick<TransactionWriteMetadata, "categoryIcon">,
+): { categoryIconSnapshot?: string } {
+  return metadata.categoryIcon !== undefined
+    ? { categoryIconSnapshot: metadata.categoryIcon ?? "" }
+    : {};
+}

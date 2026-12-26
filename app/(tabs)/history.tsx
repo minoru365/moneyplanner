@@ -31,7 +31,6 @@ import { IconSymbol } from "@/components/ui/IconSymbol";
 import {
     CategoryBadge,
     getCardShadow,
-    IosScreenHeader,
     IosSegmentedControl,
 } from "@/components/ui/IosPrimitives";
 import { useBottomTabOverflow } from "@/components/ui/TabBarBackground";
@@ -1227,20 +1226,32 @@ export default function HistoryScreen() {
 
   return (
     <View style={[styles.container, { backgroundColor: colors.background }]}>
-      <IosScreenHeader
-        colors={colors}
-        title="履歴"
-        subtitle={
-          isSelectionMode
-            ? `${selectedTxIds.length}件を選択中`
-            : undefined
-        }
-        right={
-          viewMode === "list" && visibleListTransactions.length > 0 ? (
+      <View style={styles.topControls}>
+        <View style={styles.topControlRow}>
+          <View style={styles.segmentWrap}>
+            <IosSegmentedControl
+              colors={colors}
+              value={viewMode}
+              onChange={(next) => {
+                if (next === "list") handleSwitchToListView();
+                else handleSwitchToCalendarView();
+              }}
+              options={[
+                { value: "list", label: "リスト" },
+                { value: "calendar", label: "カレンダー" },
+              ]}
+            />
+          </View>
+          {viewMode === "list" && visibleListTransactions.length > 0 ? (
             <TouchableOpacity
               style={[
                 styles.headerActionButton,
-                { backgroundColor: colors.surfaceSecondary },
+                {
+                  backgroundColor: isSelectionMode
+                    ? colors.tintSoft
+                    : colors.card,
+                  borderColor: isSelectionMode ? colors.tint : colors.border,
+                },
               ]}
               onPress={() => {
                 if (isSelectionMode) {
@@ -1259,23 +1270,8 @@ export default function HistoryScreen() {
                 {isSelectionMode ? "完了" : "選択"}
               </Text>
             </TouchableOpacity>
-          ) : null
-        }
-      />
-
-      <View style={styles.topControls}>
-        <IosSegmentedControl
-          colors={colors}
-          value={viewMode}
-          onChange={(next) => {
-            if (next === "list") handleSwitchToListView();
-            else handleSwitchToCalendarView();
-          }}
-          options={[
-            { value: "list", label: "リスト" },
-            { value: "calendar", label: "カレンダー" },
-          ]}
-        />
+          ) : null}
+        </View>
 
         {viewMode === "calendar" ? (
           <View
@@ -1559,14 +1555,17 @@ export default function HistoryScreen() {
           style={[
             styles.selectionBar,
             {
-              backgroundColor: colors.card,
-              borderTopColor: colors.border,
+              backgroundColor: colors.background,
+              borderTopColor: colors.separator,
               paddingBottom: bottomTabOverflow + 8,
             },
           ]}
         >
           <TouchableOpacity
-            style={[styles.selectionButton, { borderColor: colors.border }]}
+            style={[
+              styles.selectionButton,
+              { backgroundColor: colors.card, borderColor: colors.border },
+            ]}
             onPress={exitSelectionMode}
           >
             <Text style={[styles.selectionCancelText, { color: colors.text }]}>
@@ -1881,22 +1880,32 @@ export default function HistoryScreen() {
 
 const styles = StyleSheet.create({
   container: { flex: 1 },
+  topControls: {
+    paddingHorizontal: 16,
+    paddingTop: 10,
+    paddingBottom: 10,
+    gap: 10,
+  },
+  topControlRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+  },
+  segmentWrap: {
+    flex: 1,
+    minWidth: 0,
+  },
   headerActionButton: {
-    minHeight: 34,
+    minHeight: 38,
     paddingHorizontal: 14,
-    borderRadius: 999,
+    borderRadius: 11,
+    borderWidth: StyleSheet.hairlineWidth,
     alignItems: "center",
     justifyContent: "center",
   },
   headerActionText: {
     fontSize: 14,
     fontWeight: "700",
-  },
-  topControls: {
-    paddingHorizontal: 16,
-    paddingTop: 6,
-    paddingBottom: 10,
-    gap: 10,
   },
   monthNav: {
     flexDirection: "row",
@@ -2055,7 +2064,7 @@ const styles = StyleSheet.create({
     borderTopWidth: StyleSheet.hairlineWidth,
     flexDirection: "row",
     gap: 10,
-    paddingTop: 12,
+    paddingTop: 10,
     paddingHorizontal: 16,
   },
   selectionButton: {

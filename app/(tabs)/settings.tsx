@@ -40,7 +40,6 @@ import {
     IosGroupedSection,
     IosIconBadge,
     IosListRow,
-    IosScreenHeader,
     IosSegmentedControl,
 } from "@/components/ui/IosPrimitives";
 import { useBottomTabOverflow } from "@/components/ui/TabBarBackground";
@@ -1523,7 +1522,6 @@ export default function SettingsScreen() {
 
   return (
     <View style={[styles.container, { backgroundColor: colors.background }]}>
-      <IosScreenHeader colors={colors} title="設定" />
       <ScrollView
         style={styles.container}
         contentContainerStyle={[

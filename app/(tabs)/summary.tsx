@@ -16,7 +16,6 @@ import {
   CategoryBadge,
   getCardShadow,
   IosGroupedSection,
-  IosScreenHeader,
   IosSegmentedControl,
 } from "@/components/ui/IosPrimitives";
 import { useBottomTabOverflow } from "@/components/ui/TabBarBackground";
@@ -511,8 +510,6 @@ export default function SummaryScreen() {
 
   return (
     <View style={[styles.container, { backgroundColor: colors.background }]}>
-      <IosScreenHeader colors={colors} title="集計" />
-
       <View style={styles.topControls}>
         <IosSegmentedControl
           colors={colors}
@@ -905,7 +902,7 @@ const styles = StyleSheet.create({
   container: { flex: 1 },
   topControls: {
     paddingHorizontal: 16,
-    paddingTop: 6,
+    paddingTop: 10,
     paddingBottom: 10,
     gap: 10,
   },

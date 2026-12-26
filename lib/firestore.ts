@@ -63,6 +63,7 @@ import {
     buildBalanceAdjustmentsForUpdate,
 } from "./transactionBalance";
 import {
+    buildCategoryIconSnapshotForCreate,
     buildTransactionWriteMetadata,
     type TransactionWriteMetadataInput,
 } from "./transactionWriteMetadata";
@@ -1424,10 +1425,7 @@ export async function addTransaction(
     accountNameSnapshot: metadata.accountName,
     categoryNameSnapshot: metadata.categoryName,
     categoryColorSnapshot: metadata.categoryColor,
-    categoryIconSnapshot:
-      metadata.categoryIcon !== undefined
-        ? (metadata.categoryIcon ?? "")
-        : deleteField(),
+    ...buildCategoryIconSnapshotForCreate(metadata),
     breakdownNameSnapshot: metadata.breakdownName,
     storeNameSnapshot: metadata.storeName,
     memo,
@@ -1594,9 +1592,7 @@ export function watchExpenseSession(uid: string, householdId: string, live: () =
           breakdownId: write.breakdown?.id ?? null, storeId: storeRef?.id ?? null, createdBy: uid,
           accountNameSnapshot: metadata.accountName, categoryNameSnapshot: metadata.categoryName,
           categoryColorSnapshot: metadata.categoryColor,
-          ...(metadata.categoryIcon !== undefined
-            ? { categoryIconSnapshot: metadata.categoryIcon ?? "" }
-            : {}),
+          ...buildCategoryIconSnapshotForCreate(metadata),
           breakdownNameSnapshot: metadata.breakdownName, storeNameSnapshot: metadata.storeName,
           createdAt: serverTimestamp(), updatedAt: serverTimestamp(),
         });
