@@ -21,7 +21,7 @@ App Storeで配信中です。最新のバージョンは [app.json](../app.json
 - [開発環境セットアップ](development-setup.md): ローカルPCとGitHub Codespacesでの開発
 - [開発計画](../PLAN.md): 現在の進捗と未完了タスク
 - [アーキテクチャ](../ARCHITECTURE.md): 構成、データモデル、認証、同期方針
-- AI作業ルール: [CLAUDE.md](../CLAUDE.md)、[GitHub Copilot instructions](../.github/copilot-instructions.md)、[AI開発方針](ai-development.md)
+- AI作業ルール: `CLAUDE.md`、`.github/copilot-instructions.md`、`docs/ai-development.md`（いずれもローカル専用で、公開リポジトリには含めない）
 - リリース・運用: [release checklist](release-checklist.md)、[リリースゲート](operations-release-gate.md)、[TestFlight履歴](testflight-history.md)
 - プライバシー・課金: [方針](privacy-and-monetization.md)、[データアクセス方針](operations-data-access-policy.md)、[プライバシーポリシー](privacy-policy.md)
 - [意思決定ログ（ADR）](decisions/README.md)

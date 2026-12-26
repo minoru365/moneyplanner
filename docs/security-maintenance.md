@@ -117,3 +117,27 @@ All remaining 34 transitive counts come from 3 root packages that require SemVer
 - `glob` & `minimatch` (moderate, 30 transitive): dev/build tooling paths requiring `react-native` 0.89 major upgrade; not bundled into the iOS runtime.
 
 Validation: 9/9 dependency compatibility tests (including new CommonJS `tar.c`/`tar.x` regression test), 375 unit tests (45 emulator-only skipped), TypeScript check, and full local iOS bundle export passed.
+
+## Expo SDK 58 & dependency maintenance — 2026-12-24
+
+Upgraded the runtime stack for Apple's April 2027 iOS 27 / watchOS 27 / Xcode 27 submission requirement:
+
+- `expo`: `~54.0.38` -> `~58.1.5` (`react`: `19.3.0`, `react-native`: `0.88.2`, `expo-router`: `~58.1.2`, `typescript`: `~6.0.3`, `eslint-config-expo`: `~58.0.4`)
+- `@react-native-firebase/{app,app-check,auth,firestore}`: `^24.0.0` -> `^27.2.0` (Firebase Apple SDK 13 / SPM-only; switched `expo-build-properties.ios.useFrameworks` from `"static"` to `"dynamic"` and removed `plugins/withRNFirebaseStaticFramework.js`)
+- `expo-iap`: `^4.3.6` -> `^6.8.0`
+- Removed direct `@react-navigation/*` dependencies (migrated imports to `expo-router` / `expo-router/tabs` / `expo-router/react-navigation`) and migrated `expo-file-system/legacy` (6 files + Web preview mock) to the `File` / `Paths` API.
+
+Scoped `overrides` were pruned to 4 entries (SDK 54 Metro 0.83.8 family, `postcss`, `qs`, and `@expo/cli` `tar` overrides removed):
+
+| Parent | Selected | Verification |
+|---|---|---|
+| `@firebase/firestore` -> `@grpc/grpc-js` | `1.14.7` | Credentials/metadata compatibility test |
+| `@google-cloud/pubsub` -> `@opentelemetry/core` | `2.12.2` | W3C trace context propagation test |
+| `gaxios` -> `uuid` | `11.1.1` | CommonJS v4 generation/validation test |
+| `firebase-tools` -> `tar` | `8.2.0` | CommonJS `tar.c`/`tar.x` compatibility test (`@expo/cli` no longer depends on `tar`) |
+
+`npm audit` decreased from **34 (0 critical, 4 high, 30 moderate)** to **14 (0 critical, 0 high, 14 moderate)**; production dependencies (`npm audit --omit=dev`) are **3 moderate (0 critical, 0 high)**, all from `@expo/fingerprint` -> `minimatch` (build/fingerprint tooling). The previous `decode-uri-component` high finding was resolved because `expo-router@58.1.2` no longer depends on `query-string`.
+
+Notes and residual risks:
+- Installing `@react-native-firebase/app@27.2.0` pulls transitive `@firebase/*` packages declaring `engines.node >= 24.12.0` (`npm warn EBADENGINE` on Node `22.23.4`). `npm install` and `npm ci --dry-run` succeed on Node `22.23.4` / npm `10.9.9`; monitor if EAS Node runtime needs bumping to Node 24 LTS in a subsequent release.
+- Local Windows validation verified `expo-doctor` (20/20), `tsc --noEmit`, `eslint`, 9/9 dependency tests, 11/11 Watch/Siri structure & save tests, 413 unit tests, 45/45 Firestore Rules emulator tests (JDK 25), local iOS bundle export (`.hbc` + 43 assets), and 6 Web UI preview screenshots. Independent peer audit (Codex `gpt-6.2-sol`, switched from Claude due to low weekly quota) returned conditional pass (0 Critical); code findings (`lib/appCheck.ts` cache reset on failure and `lib/scopeVersionStore.ts` sync/async write exception guard) were applied and re-verified. Native Xcode 27 / SPM linking, `UIScene` launch, Liquid Glass visuals, App Check, IAP restore, and Watch/Siri sync require an authorized EAS cloud build and physical iOS 27 device verification.

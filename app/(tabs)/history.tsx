@@ -17,7 +17,6 @@ import {
     StyleSheet,
     Text,
     TouchableOpacity,
-    useWindowDimensions,
     View,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -29,6 +28,11 @@ import MonthPickerModal from "@/components/MonthPickerModal";
 import ProgressOverlay from "@/components/ProgressOverlay";
 import TransactionEditor from "@/components/TransactionEditor";
 import { IconSymbol } from "@/components/ui/IconSymbol";
+import {
+    CategoryBadge,
+    getCardShadow,
+    IosSegmentedControl,
+} from "@/components/ui/IosPrimitives";
 import { useBottomTabOverflow } from "@/components/ui/TabBarBackground";
 import { useAppTheme } from "@/hooks/useAppTheme";
 import { useCachedStoreOptions } from "@/hooks/useCachedStoreOptions";
@@ -111,7 +115,6 @@ type UncopiedRecord = {
 };
 
 const WEEKDAYS = ["日", "月", "火", "水", "木", "金", "土"];
-const TX_TITLE_LINE_HEIGHT = 21;
 
 function formatAmount(amount: number): string {
   return amount.toLocaleString("ja-JP");
@@ -141,8 +144,6 @@ function toLocalDate(dateStr: string): Date {
 
 export default function HistoryScreen() {
   const { colors } = useAppTheme();
-  const { fontScale } = useWindowDimensions();
-  const titleHeight = Math.ceil(TX_TITLE_LINE_HEIGHT * fontScale);
   const bottomTabOverflow = useBottomTabOverflow();
   const safeAreaInsets = useSafeAreaInsets();
   const householdId = useHouseholdId();
@@ -399,6 +400,10 @@ export default function HistoryScreen() {
   const categoryOptions = useMemo(
     () => buildRecordCategoryOptions(categorySubscription.data),
     [categorySubscription.data],
+  );
+  const categoryById = useMemo(
+    () => new Map(categoryOptions.map((category) => [category.id, category])),
+    [categoryOptions],
   );
   const breakdownOptions = useMemo(
     () => sortBreakdownsForDisplay(breakdownSubscription.data),
@@ -836,6 +841,9 @@ export default function HistoryScreen() {
       }
 
       try {
+        const targetCategory = categories.find(
+          (category) => category.id === target.categoryId,
+        );
         await waitForPendingWrite(
           addTransaction(
             copyDate,
@@ -850,12 +858,15 @@ export default function HistoryScreen() {
               accountName:
                 accounts.find((account) => account.id === target.accountId)
                   ?.name ?? tx.accountName,
-              categoryName:
-                categories.find((category) => category.id === target.categoryId)
-                  ?.name ?? tx.categoryName,
-              categoryColor:
-                categories.find((category) => category.id === target.categoryId)
-                  ?.color ?? tx.categoryColor,
+              categoryName: targetCategory?.name ?? tx.categoryName,
+              categoryColor: targetCategory?.color ?? tx.categoryColor,
+              ...(targetCategory
+                ? targetCategory.icon !== undefined
+                  ? { categoryIcon: targetCategory.icon }
+                  : {}
+                : tx.categoryIcon !== undefined
+                  ? { categoryIcon: tx.categoryIcon }
+                  : {}),
               breakdownName:
                 (target.breakdownId
                   ? breakdownsByCategory
@@ -1034,6 +1045,13 @@ export default function HistoryScreen() {
         accountName: selectedEditAccount?.name ?? editingTx.accountName,
         categoryName: selectedEditCategory?.name ?? editingTx.categoryName,
         categoryColor: selectedEditCategory?.color ?? editingTx.categoryColor,
+        ...(selectedEditCategory
+          ? selectedEditCategory.icon !== undefined
+            ? { categoryIcon: selectedEditCategory.icon }
+            : {}
+          : editingTx.categoryIcon !== undefined
+            ? { categoryIcon: editingTx.categoryIcon }
+            : {}),
         breakdownName: selectedEditBreakdown?.name ?? editingTx.breakdownName,
         storeName: editStoreName,
       },
@@ -1070,20 +1088,32 @@ export default function HistoryScreen() {
   const renderTransactionItem = (tx: Transaction) => {
     const isSelected = selectedTxIds.includes(tx.id);
     const amountText = `${tx.type === "income" ? "+" : "-"}¥${formatAmount(tx.amount)}`;
+    const subtitleParts = [tx.storeName, tx.accountName].filter(Boolean);
+    const liveCategory = tx.categoryId
+      ? categoryById.get(tx.categoryId)
+      : undefined;
+    const badgeColor = liveCategory?.color ?? tx.categoryColor;
+    const badgeIcon = liveCategory ? liveCategory.icon : tx.categoryIcon;
+    const badgeCategoryName = liveCategory?.name ?? tx.categoryName;
     return (
       <TouchableOpacity
         key={tx.id}
         style={[
           styles.txRow,
           isSelectionMode && styles.txRowSelection,
-          isSelected && { backgroundColor: colors.tint + "14" },
         ]}
-        activeOpacity={0.9}
+        activeOpacity={0.75}
         onLongPress={() => handleLongPressTransaction(tx.id)}
         delayLongPress={220}
         onPress={() => {
-          if (isSelectionMode) toggleSelection(tx.id);
+          if (isSelectionMode) {
+            toggleSelection(tx.id);
+          } else {
+            openEditModal(tx);
+          }
         }}
+        accessibilityRole="button"
+        accessibilityLabel={`${tx.categoryName} ${amountText} ${displayDate(tx.date)}`}
       >
         {isSelectionMode ? (
           <View
@@ -1093,7 +1123,9 @@ export default function HistoryScreen() {
               isSelected && { backgroundColor: colors.tint },
             ]}
           >
-            {isSelected ? <Text style={styles.checkboxMark}>✓</Text> : null}
+            {isSelected ? (
+              <IconSymbol name="checkmark" size={14} color={colors.onTint} />
+            ) : null}
           </View>
         ) : null}
 
@@ -1101,109 +1133,81 @@ export default function HistoryScreen() {
           style={[
             styles.txItem,
             {
-              backgroundColor: colors.card,
-              borderColor: colors.border,
+              backgroundColor: isSelected ? colors.tintSoft : colors.card,
+              borderColor: isSelected ? colors.tint : colors.border,
             },
+            getCardShadow(colors),
             isSelectionMode && styles.txItemShifted,
-            isSelected && { borderColor: colors.tint },
           ]}
         >
-          <View style={[styles.txTitleRow, isSelectionMode && styles.txTitleSelecting]}>
-            <View
-              style={[styles.categoryDot, { backgroundColor: tx.categoryColor }]}
-            />
+          <CategoryBadge
+            color={badgeColor}
+            icon={badgeIcon}
+            categoryName={badgeCategoryName}
+            size={36}
+          />
+
+          <View style={styles.txMain}>
+            <View style={styles.txHeaderLine}>
+              <Text
+                style={[styles.txCategory, { color: colors.text }]}
+                numberOfLines={1}
+              >
+                {tx.categoryName}
+              </Text>
+              {tx.breakdownName ? (
+                <View
+                  style={[
+                    styles.txBreakdownPill,
+                    { backgroundColor: colors.surfaceSecondary },
+                  ]}
+                >
+                  <Text
+                    style={[styles.txBreakdownText, { color: colors.subText }]}
+                    numberOfLines={1}
+                  >
+                    {tx.breakdownName}
+                  </Text>
+                </View>
+              ) : null}
+            </View>
+
             <Text
-              style={[styles.txCategory, { color: colors.text }]}
+              style={[styles.txSubMeta, { color: colors.subText }]}
               numberOfLines={1}
-              ellipsizeMode="tail"
             >
-              {tx.categoryName}
+              {[displayDate(tx.date), ...subtitleParts].join(" · ")}
             </Text>
-          </View>
-          <View style={[styles.txMain, { paddingTop: titleHeight }]}>
-            {tx.breakdownName ? (
+
+            {tx.memo ? (
               <Text
                 style={[styles.txMemo, { color: colors.subText }]}
                 numberOfLines={1}
               >
-                {tx.breakdownName}
+                {tx.memo}
               </Text>
             ) : null}
-            {tx.storeName ? (
-              <View style={styles.txMetaRow}>
-                <IconSymbol name="bag" size={12} color={colors.subText} />
-                <Text
-                  style={[styles.txMetaText, { color: colors.subText }]}
-                  numberOfLines={1}
-                >
-                  {tx.storeName}
-                </Text>
-              </View>
-            ) : null}
-            {tx.accountName ? (
-              <View style={styles.txMetaRow}>
-                <IconSymbol
-                  name="creditcard"
-                  size={12}
-                  color={colors.subText}
-                />
-                <Text
-                  style={[styles.txMetaText, { color: colors.subText }]}
-                  numberOfLines={1}
-                >
-                  {tx.accountName}
-                </Text>
-              </View>
-            ) : null}
-            {tx.memo ? (
-              <View style={styles.txMetaRow}>
-                <IconSymbol name="pencil" size={12} color={colors.subText} />
-                <Text
-                  style={[styles.txMetaText, { color: colors.subText }]}
-                  numberOfLines={1}
-                >
-                  {tx.memo}
-                </Text>
-              </View>
-            ) : null}
-            <View style={styles.txMetaRow}>
-              <IconSymbol name="calendar" size={14} color={colors.text} />
-              <Text style={[styles.txDate, { color: colors.text }]}>
-                {displayDate(tx.date)}
-              </Text>
-            </View>
           </View>
+
           <View style={styles.txTrailing}>
             <Text
               numberOfLines={1}
               adjustsFontSizeToFit
-              minimumFontScale={0.5}
+              minimumFontScale={0.65}
               style={[
                 styles.txAmount,
                 { color: tx.type === "income" ? incomeColor : expenseColor },
                 isSelectionMode && styles.txAmountSelecting,
-                // タイトルと編集ボタンの両方を避け、金額はカードの中央に保つ。
-                { marginVertical: Math.max(titleHeight + 8, isSelectionMode ? 0 : 44) },
               ]}
             >
               {amountText}
             </Text>
             {!isSelectionMode ? (
-              <TouchableOpacity
-                style={styles.editButton}
-                onPress={() => openEditModal(tx)}
-                accessibilityRole="button"
-                accessibilityLabel={`${tx.categoryName}の記録を編集`}
-              >
-                <Text
-                  style={[
-                    styles.editButtonText,
-                    { color: colors.tint, borderColor: colors.border },
-                  ]}
-                >
-                  編集
-                </Text>
-              </TouchableOpacity>
+              <IconSymbol
+                name="chevron.right"
+                size={15}
+                color={colors.subText}
+              />
             ) : null}
           </View>
         </View>
@@ -1222,73 +1226,91 @@ export default function HistoryScreen() {
 
   return (
     <View style={[styles.container, { backgroundColor: colors.background }]}>
-      {/* セグメント切り替え */}
-      <View
-        style={[
-          styles.segmentContainer,
-          { backgroundColor: colors.card, borderColor: colors.border },
-        ]}
-      >
-        <TouchableOpacity
-          style={[
-            styles.segmentButton,
-            viewMode === "list" && { backgroundColor: colors.tint },
-          ]}
-          onPress={handleSwitchToListView}
-        >
-          <Text
-            style={[
-              styles.segmentText,
-              viewMode === "list" && { color: "#fff" },
-            ]}
-          >
-            リスト
-          </Text>
-        </TouchableOpacity>
-        <TouchableOpacity
-          style={[
-            styles.segmentButton,
-            viewMode === "calendar" && { backgroundColor: colors.tint },
-          ]}
-          onPress={handleSwitchToCalendarView}
-        >
-          <Text
-            style={[
-              styles.segmentText,
-              viewMode === "calendar" && { color: "#fff" },
-            ]}
-          >
-            カレンダー
-          </Text>
-        </TouchableOpacity>
-      </View>
-
-      {viewMode === "calendar" ? (
-        <View
-          style={[
-            styles.monthNav,
-            { backgroundColor: colors.card, borderColor: colors.border },
-          ]}
-        >
-          <TouchableOpacity onPress={prevMonth} style={styles.navButton}>
-            <Text style={[styles.navArrow, { color: colors.tint }]}>‹</Text>
-          </TouchableOpacity>
-          <TouchableOpacity
-            style={styles.monthTitleButton}
-            onPress={() => setShowMonthPicker((visible) => !visible)}
-          >
-            <Text style={[styles.monthTitle, { color: colors.text }]}>
-              {formatYearMonthLabel(year, month, "monthly")}
-            </Text>
-            <Text style={[styles.monthJumpHint, { color: colors.subText }]}>
-              変更
-            </Text>
-          </TouchableOpacity>
-          <TouchableOpacity onPress={nextMonth} style={styles.navButton}>
-            <Text style={[styles.navArrow, { color: colors.tint }]}>›</Text>
-          </TouchableOpacity>
+      <View style={styles.topControls}>
+        <View style={styles.topControlRow}>
+          <View style={styles.segmentWrap}>
+            <IosSegmentedControl
+              colors={colors}
+              value={viewMode}
+              onChange={(next) => {
+                if (next === "list") handleSwitchToListView();
+                else handleSwitchToCalendarView();
+              }}
+              options={[
+                { value: "list", label: "リスト" },
+                { value: "calendar", label: "カレンダー" },
+              ]}
+            />
+          </View>
+          {viewMode === "list" && visibleListTransactions.length > 0 ? (
+            <TouchableOpacity
+              style={[
+                styles.headerActionButton,
+                {
+                  backgroundColor: isSelectionMode
+                    ? colors.tintSoft
+                    : colors.card,
+                  borderColor: isSelectionMode ? colors.tint : colors.border,
+                },
+              ]}
+              onPress={() => {
+                if (isSelectionMode) {
+                  exitSelectionMode();
+                } else {
+                  setIsSelectionMode(true);
+                  setSelectedTxIds([]);
+                }
+              }}
+              accessibilityRole="button"
+              accessibilityLabel={
+                isSelectionMode ? "選択モードを終了" : "複数選択してコピー"
+              }
+            >
+              <Text style={[styles.headerActionText, { color: colors.tint }]}>
+                {isSelectionMode ? "完了" : "選択"}
+              </Text>
+            </TouchableOpacity>
+          ) : null}
         </View>
-      ) : null}
+
+        {viewMode === "calendar" ? (
+          <View
+            style={[
+              styles.monthNav,
+              { backgroundColor: colors.card, borderColor: colors.border },
+              getCardShadow(colors),
+            ]}
+          >
+            <TouchableOpacity
+              onPress={prevMonth}
+              style={styles.navButton}
+              accessibilityRole="button"
+              accessibilityLabel="前月"
+            >
+              <IconSymbol name="chevron.left" size={18} color={colors.tint} />
+            </TouchableOpacity>
+            <TouchableOpacity
+              style={styles.monthTitleButton}
+              onPress={() => setShowMonthPicker((visible) => !visible)}
+              accessibilityRole="button"
+              accessibilityLabel="表示月を選択"
+            >
+              <Text style={[styles.monthTitle, { color: colors.text }]}>
+                {formatYearMonthLabel(year, month, "monthly")}
+              </Text>
+              <IconSymbol name="chevron.down" size={15} color={colors.tint} />
+            </TouchableOpacity>
+            <TouchableOpacity
+              onPress={nextMonth}
+              style={styles.navButton}
+              accessibilityRole="button"
+              accessibilityLabel="翌月"
+            >
+              <IconSymbol name="chevron.right" size={18} color={colors.tint} />
+            </TouchableOpacity>
+          </View>
+        ) : null}
+      </View>
 
       {viewMode === "calendar" && showMonthPicker ? (
         <MonthPickerModal
@@ -1385,13 +1407,14 @@ export default function HistoryScreen() {
         // --- リストビュー（カーソルページング + 仮想化）---
         <FlatList
           style={styles.listFill}
+          showsVerticalScrollIndicator={false}
           data={visibleListTransactions}
           extraData={isSelectionMode ? selectedTxIds : null}
           keyExtractor={(tx) => tx.id}
           renderItem={({ item }) => renderTransactionItem(item)}
           contentContainerStyle={[
             styles.scrollContent,
-            isSelectionMode && { paddingBottom: 180 },
+            { paddingBottom: bottomTabOverflow + (isSelectionMode ? 96 : 24) },
           ]}
           onScrollBeginDrag={() => {
             canLoadMoreRef.current = true;
@@ -1408,7 +1431,7 @@ export default function HistoryScreen() {
           }
           ListEmptyComponent={
             // 検索中は ProgressOverlay が出るので、一覧側には何も出さない。
-            searchResultsPending || paginatedLoadingInitial ? null : (
+            searchResultsPending || paginatedLoadingInitial ? undefined : (
               <Text style={[styles.emptyText, { color: colors.subText }]}>
                 {hiddenFutureCount > 0
                   ? `記録がありません（未来の日付の${hiddenFutureCount}件は非表示です）`
@@ -1421,7 +1444,7 @@ export default function HistoryScreen() {
               <Text style={[styles.emptyText, { color: colors.subText }]}>
                 読み込み中…
               </Text>
-            ) : null
+            ) : undefined
           }
         />
       ) : (
@@ -1429,7 +1452,7 @@ export default function HistoryScreen() {
         <ScrollView
           contentContainerStyle={[
             styles.scrollContent,
-            isSelectionMode && { paddingBottom: 180 },
+            { paddingBottom: bottomTabOverflow + (isSelectionMode ? 96 : 24) },
           ]}
           onScrollBeginDrag={handleHistoryScrollBeginDrag}
         >
@@ -1475,28 +1498,34 @@ export default function HistoryScreen() {
                 return (
                   <TouchableOpacity
                     key={dateStr}
-                    style={[
-                      styles.dayCell,
-                      isSelected && { backgroundColor: colors.tint + "22" },
-                    ]}
+                    style={styles.dayCell}
                     onPress={() => hasData && handleSelectDate(dateStr)}
                   >
-                    <Text
+                    <View
                       style={[
-                        styles.dayNumber,
-                        { color: dayColor },
-                        isSelected && { fontWeight: "700" },
+                        styles.dayCircle,
+                        isSelected && { backgroundColor: colors.tint },
                       ]}
                     >
-                      {day}
-                    </Text>
-                    {hasData && (
+                      <Text
+                        style={[
+                          styles.dayNumber,
+                          { color: isSelected ? colors.onTint : dayColor },
+                          isSelected && { fontWeight: "700" },
+                        ]}
+                      >
+                        {day}
+                      </Text>
+                    </View>
+                    {hasData ? (
                       <View
                         style={[
                           styles.dateDot,
                           { backgroundColor: colors.tint },
                         ]}
                       />
+                    ) : (
+                      <View style={styles.dateDotPlaceholder} />
                     )}
                   </TouchableOpacity>
                 );
@@ -1526,14 +1555,17 @@ export default function HistoryScreen() {
           style={[
             styles.selectionBar,
             {
-              backgroundColor: colors.card,
-              borderTopColor: colors.border,
+              backgroundColor: colors.background,
+              borderTopColor: colors.separator,
               paddingBottom: bottomTabOverflow + 8,
             },
           ]}
         >
           <TouchableOpacity
-            style={[styles.selectionButton, { borderColor: colors.border }]}
+            style={[
+              styles.selectionButton,
+              { backgroundColor: colors.card, borderColor: colors.border },
+            ]}
             onPress={exitSelectionMode}
           >
             <Text style={[styles.selectionCancelText, { color: colors.text }]}>
@@ -1543,13 +1575,13 @@ export default function HistoryScreen() {
           <TouchableOpacity
             style={[
               styles.selectionButton,
-              { backgroundColor: colors.tint },
-              selectedTxIds.length === 0 && { opacity: 0.5 },
+              { backgroundColor: colors.tint, borderColor: colors.tint },
+              selectedTxIds.length === 0 && { opacity: 0.45 },
             ]}
             disabled={selectedTxIds.length === 0}
             onPress={handleOpenBulkCopy}
           >
-            <Text style={styles.selectionCopyText}>
+            <Text style={[styles.selectionCopyText, { color: colors.onTint }]}>
               {getSelectionCopyButtonLabel(selectedTxIds.length)}
             </Text>
           </TouchableOpacity>
@@ -1654,83 +1686,108 @@ export default function HistoryScreen() {
               <TouchableOpacity
                 style={[
                   styles.copyActionButton,
-                  { backgroundColor: colors.tint },
+                  { backgroundColor: colors.tint, borderColor: colors.tint },
                 ]}
                 onPress={handleExecuteBulkCopy}
               >
-                <Text style={styles.copyActionRun}>コピー実行</Text>
+                <Text style={[styles.copyActionRun, { color: colors.onTint }]}>
+                  コピー実行
+                </Text>
               </TouchableOpacity>
             </View>
           </View>
         </View>
       </Modal>
 
-      <Modal visible={showEditModal} animationType="slide" transparent>
-        <View style={styles.modalOverlay}>
-          <View style={[styles.modalSheet, { backgroundColor: colors.card }]}>
-            <View
-              style={[styles.modalHeader, { borderBottomColor: colors.border }]}
+      <Modal
+        visible={showEditModal}
+        animationType="slide"
+        presentationStyle="pageSheet"
+        onRequestClose={() => {
+          setShowEditModal(false);
+          setEditingTx(null);
+          setEditingTxId(null);
+        }}
+      >
+        <View
+          style={[
+            styles.editSheetContainer,
+            {
+              backgroundColor: colors.background,
+              paddingTop: Platform.OS === "ios" ? 0 : safeAreaInsets.top,
+            },
+          ]}
+        >
+          <View
+            style={[
+              styles.modalHeader,
+              {
+                backgroundColor: colors.card,
+                borderBottomColor: colors.separator,
+              },
+            ]}
+          >
+            <TouchableOpacity
+              onPress={handleDeleteFromEditModal}
+              style={styles.modalHeaderSide}
+              accessibilityRole="button"
+              accessibilityLabel="この記録を削除"
             >
-              <Text style={[styles.modalTitle, { color: colors.text }]}>
-                記録を編集
+              <Text style={[styles.modalDeleteText, { color: colors.danger }]}>
+                削除
               </Text>
-              <TouchableOpacity
-                onPress={() => {
-                  setShowEditModal(false);
-                  setEditingTx(null);
-                  setEditingTxId(null);
-                }}
-              >
-                <Text style={[styles.modalClose, { color: colors.tint }]}>
-                  閉じる
-                </Text>
-              </TouchableOpacity>
-            </View>
+            </TouchableOpacity>
+            <Text style={[styles.modalTitle, { color: colors.text }]}>
+              記録を編集
+            </Text>
+            <TouchableOpacity
+              style={[styles.modalHeaderSide, styles.modalHeaderRight]}
+              onPress={() => {
+                setShowEditModal(false);
+                setEditingTx(null);
+                setEditingTxId(null);
+              }}
+            >
+              <Text style={[styles.modalClose, { color: colors.tint }]}>
+                閉じる
+              </Text>
+            </TouchableOpacity>
+          </View>
 
-            <View style={styles.modalDeleteCenterRow}>
-              <TouchableOpacity
-                style={styles.modalDeleteButton}
-                onPress={handleDeleteFromEditModal}
-              >
-                <Text style={styles.modalDeleteText}>削除</Text>
-              </TouchableOpacity>
-            </View>
-
-            <View style={styles.modalEditorContainer}>
-              <TransactionEditor
-                colors={colors}
-                type={editType}
-                amountRaw={editAmountRaw}
-                date={editDate}
-                categories={editCategories}
-                accounts={editAccounts}
-                accountId={editAccountId}
-                categoryId={editCategoryId}
-                breakdowns={getHistoryEditEditorBreakdowns(breakdownOptions)}
-                breakdownId={editBreakdownId}
-                storeName={editStoreName}
-                storeOptions={editStoreOptions}
-                memo={editMemo}
-                incomeColor={incomeColor}
-                expenseColor={expenseColor}
-                footerBottomPadding={safeAreaInsets.bottom + 24}
-                onAccountPickerOpen={handleEditAccountPickerOpen}
-                submitLabel="更新する"
-                onTypeChange={handleEditTypeChange}
-                onAmountRawChange={setEditAmountRaw}
-                onDateChange={setEditDate}
-                onAccountChange={setEditAccountId}
-                onCategoryChange={handleEditCategoryChange}
-                onBreakdownChange={setEditBreakdownId}
-                onStoreChange={setEditStoreName}
-                // 選択を開いたときだけ全期間から候補を作り直す（index.tsx と同じ理由）。
-                onStorePickerOpen={() =>
-                  refreshCachedStoreOptions({ full: true })
-                }
-                onMemoChange={setEditMemo}
-                onSubmit={handleUpdate}
-              />
-            </View>
+          <View style={styles.modalEditorContainer}>
+            <TransactionEditor
+              colors={colors}
+              type={editType}
+              amountRaw={editAmountRaw}
+              date={editDate}
+              categories={editCategories}
+              accounts={editAccounts}
+              accountId={editAccountId}
+              categoryId={editCategoryId}
+              breakdowns={getHistoryEditEditorBreakdowns(breakdownOptions)}
+              breakdownId={editBreakdownId}
+              storeName={editStoreName}
+              storeOptions={editStoreOptions}
+              memo={editMemo}
+              incomeColor={incomeColor}
+              expenseColor={expenseColor}
+              footerBottomPadding={safeAreaInsets.bottom + 18}
+              isInsideModal
+              onAccountPickerOpen={handleEditAccountPickerOpen}
+              submitLabel="更新する"
+              onTypeChange={handleEditTypeChange}
+              onAmountRawChange={setEditAmountRaw}
+              onDateChange={setEditDate}
+              onAccountChange={setEditAccountId}
+              onCategoryChange={handleEditCategoryChange}
+              onBreakdownChange={setEditBreakdownId}
+              onStoreChange={setEditStoreName}
+              onStorePickerOpen={() =>
+                refreshCachedStoreOptions({ full: true })
+              }
+              onMemoChange={setEditMemo}
+              onSubmit={handleUpdate}
+            />
           </View>
         </View>
       </Modal>
@@ -1791,14 +1848,20 @@ export default function HistoryScreen() {
             <TouchableOpacity
               style={[
                 styles.copyActionButton,
-                { backgroundColor: colors.tint, marginTop: 10 },
+                {
+                  backgroundColor: colors.tint,
+                  borderColor: colors.tint,
+                  marginTop: 10,
+                },
               ]}
               onPress={() => {
                 setShowUncopiedModal(false);
                 setUncopiedRecords([]);
               }}
             >
-              <Text style={styles.copyActionRun}>閉じる</Text>
+              <Text style={[styles.copyActionRun, { color: colors.onTint }]}>
+                閉じる
+              </Text>
             </TouchableOpacity>
           </View>
         </View>
@@ -1817,36 +1880,62 @@ export default function HistoryScreen() {
 
 const styles = StyleSheet.create({
   container: { flex: 1 },
-  segmentContainer: {
+  topControls: {
+    paddingHorizontal: 16,
+    paddingTop: 10,
+    paddingBottom: 10,
+    gap: 10,
+  },
+  topControlRow: {
     flexDirection: "row",
-    margin: 12,
-    borderRadius: 10,
-    borderWidth: 1,
-    overflow: "hidden",
-  },
-  segmentButton: {
-    flex: 1,
-    paddingVertical: 10,
     alignItems: "center",
+    gap: 8,
   },
-  segmentText: { fontSize: 15, fontWeight: "600", color: "#999" },
+  segmentWrap: {
+    flex: 1,
+    minWidth: 0,
+  },
+  headerActionButton: {
+    minHeight: 38,
+    paddingHorizontal: 14,
+    borderRadius: 11,
+    borderWidth: StyleSheet.hairlineWidth,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  headerActionText: {
+    fontSize: 14,
+    fontWeight: "700",
+  },
   monthNav: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
-    marginHorizontal: 12,
-    marginBottom: 8,
-    borderRadius: 10,
-    borderWidth: 1,
-    paddingHorizontal: 8,
+    borderRadius: 14,
+    borderWidth: StyleSheet.hairlineWidth,
+    paddingHorizontal: 6,
   },
-  navButton: { padding: 8 },
-  navArrow: { fontSize: 26, fontWeight: "400" },
-  monthTitleButton: { alignItems: "center", paddingVertical: 6, flex: 1 },
-  monthTitle: { fontSize: 17, fontWeight: "700" },
-  monthJumpHint: { fontSize: 11, fontWeight: "700", marginTop: 2 },
+  navButton: {
+    width: 44,
+    height: 44,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  monthTitleButton: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 6,
+    minHeight: 44,
+    flex: 1,
+  },
+  monthTitle: {
+    fontSize: 17,
+    fontWeight: "700",
+    fontVariant: ["tabular-nums"],
+  },
   listFill: { flex: 1 },
-  scrollContent: { paddingHorizontal: 12, paddingBottom: 100 },
+  scrollContent: { paddingHorizontal: 16, paddingBottom: 110 },
   emptyText: { textAlign: "center", marginTop: 48, fontSize: 15 },
   searchTotalsBar: {
     flexDirection: "row",
@@ -1854,21 +1943,25 @@ const styles = StyleSheet.create({
     justifyContent: "space-between",
     flexWrap: "wrap",
     gap: 8,
-    marginHorizontal: 12,
-    marginBottom: 8,
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    borderWidth: 1,
-    borderRadius: 10,
+    marginHorizontal: 16,
+    marginBottom: 10,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderRadius: 14,
   },
-  searchTotalsCount: { fontSize: 13 },
+  searchTotalsCount: { fontSize: 13, fontWeight: "600" },
   searchTotalsAmounts: {
     flexDirection: "row",
     alignItems: "center",
     flexWrap: "wrap",
     gap: 12,
   },
-  searchTotalsAmount: { fontSize: 15, fontWeight: "600" },
+  searchTotalsAmount: {
+    fontSize: 15,
+    fontWeight: "700",
+    fontVariant: ["tabular-nums"],
+  },
   txRow: {
     flexDirection: "row",
     alignItems: "center",
@@ -1886,95 +1979,77 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     marginRight: 8,
   },
-  checkboxMark: { color: "#fff", fontSize: 14, fontWeight: "700" },
   txItem: {
     flexDirection: "row",
     alignItems: "center",
-    borderRadius: 10,
-    borderWidth: 1,
-    padding: 12,
+    borderRadius: 16,
+    borderWidth: StyleSheet.hairlineWidth,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    gap: 12,
     flex: 1,
   },
-  txItemShifted: { marginLeft: 4, paddingHorizontal: 8 },
-  txTitleRow: {
-    position: "absolute",
-    zIndex: 1,
-    top: 12,
-    left: 12,
-    right: 12,
+  txItemShifted: { marginLeft: 2, paddingHorizontal: 12 },
+  txMain: { flex: 1, minWidth: 0, gap: 3 },
+  txHeaderLine: {
     flexDirection: "row",
     alignItems: "center",
     gap: 6,
   },
-  txTitleSelecting: { left: 8, right: 8 },
-  categoryDot: { width: 10, height: 10, borderRadius: 5 },
-  txMain: { flex: 1, minWidth: 0, alignSelf: "flex-start" },
   txCategory: {
-    flex: 1,
     fontSize: 15,
-    lineHeight: TX_TITLE_LINE_HEIGHT,
+    fontWeight: "600",
+    flexShrink: 1,
+  },
+  txBreakdownPill: {
+    borderRadius: 6,
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    maxWidth: "48%",
+  },
+  txBreakdownText: {
+    fontSize: 11,
     fontWeight: "600",
   },
-  txMemo: { fontSize: 12, marginTop: 2 },
-  txMetaRow: {
+  txSubMeta: {
+    fontSize: 12,
+    lineHeight: 16,
+  },
+  txMemo: {
+    fontSize: 12,
+    lineHeight: 16,
+  },
+  txTrailing: {
     flexDirection: "row",
     alignItems: "center",
-    marginTop: 2,
-    gap: 4,
-  },
-  txMetaText: { fontSize: 12, flexShrink: 1 },
-  txDate: { fontSize: 14, fontWeight: "600", flexShrink: 1 },
-  txTrailing: {
-    alignSelf: "stretch",
-    justifyContent: "center",
-    alignItems: "flex-end",
-    marginLeft: 8,
-    marginVertical: -6,
-    maxWidth: "50%",
+    gap: 6,
+    maxWidth: "42%",
   },
   txAmount: {
-    maxWidth: "100%",
-    fontSize: 17,
+    fontSize: 16,
     fontWeight: "700",
     fontVariant: ["tabular-nums"],
     textAlign: "right",
   },
-  txAmountSelecting: { fontSize: 16 },
-  editButton: {
-    position: "absolute",
-    bottom: 0,
-    right: 0,
-    justifyContent: "center",
-    alignItems: "flex-end",
-    minWidth: 44,
-    height: 44,
-  },
-  editButtonText: {
-    fontSize: 12,
-    fontWeight: "700",
-    borderWidth: 1,
-    borderRadius: 8,
-    paddingHorizontal: 9,
-    paddingVertical: 4,
-  },
-  deleteButton: {
-    borderWidth: 1,
-    borderRadius: 8,
-    paddingHorizontal: 9,
-    paddingVertical: 4,
-  },
-  deleteButtonText: { fontSize: 12, fontWeight: "700", color: "#C25E6E" },
-  weekHeader: { flexDirection: "row", marginBottom: 4 },
-  weekDay: { flex: 1, textAlign: "center", fontSize: 13, fontWeight: "600" },
+  txAmountSelecting: { fontSize: 15 },
+  weekHeader: { flexDirection: "row", marginBottom: 6, marginTop: 4 },
+  weekDay: { flex: 1, textAlign: "center", fontSize: 12, fontWeight: "600" },
   calendarGrid: { flexDirection: "row", flexWrap: "wrap" },
   dayCell: {
     width: `${100 / 7}%`,
     alignItems: "center",
-    paddingVertical: 8,
-    borderRadius: 8,
+    paddingVertical: 4,
   },
-  dayNumber: { fontSize: 15 },
+  dayCircle: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  dayNumber: { fontSize: 15, fontVariant: ["tabular-nums"] },
   dateDot: { width: 5, height: 5, borderRadius: 3, marginTop: 2 },
+  dateDotPlaceholder: { width: 5, height: 5, marginTop: 2 },
   selectedDateTitle: {
     fontSize: 13,
     fontWeight: "600",
@@ -1990,69 +2065,70 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     gap: 10,
     paddingTop: 10,
-    paddingHorizontal: 12,
+    paddingHorizontal: 16,
   },
   selectionButton: {
     flex: 1,
     borderWidth: 1,
-    borderRadius: 10,
-    paddingVertical: 12,
+    borderRadius: 14,
+    minHeight: 48,
     alignItems: "center",
     justifyContent: "center",
   },
-  selectionCancelText: { fontSize: 14, fontWeight: "700" },
-  selectionCopyText: { color: "#fff", fontSize: 14, fontWeight: "700" },
+  selectionCancelText: { fontSize: 15, fontWeight: "600" },
+  selectionCopyText: { fontSize: 15, fontWeight: "700" },
   copyModalOverlay: {
     flex: 1,
     alignItems: "center",
     justifyContent: "center",
-    backgroundColor: "rgba(0,0,0,0.35)",
+    backgroundColor: "rgba(0,0,0,0.4)",
     paddingHorizontal: 20,
   },
   copyModalCard: {
     width: "100%",
-    borderRadius: 14,
-    paddingHorizontal: 14,
-    paddingVertical: 16,
+    borderRadius: 20,
+    paddingHorizontal: 18,
+    paddingVertical: 20,
   },
   copyModalTitle: { fontSize: 18, fontWeight: "700" },
-  copyModalDesc: { fontSize: 13, marginTop: 4, marginBottom: 12 },
+  copyModalDesc: { fontSize: 13, marginTop: 4, marginBottom: 14, lineHeight: 19 },
   copyDateButton: {
     borderWidth: 1,
-    borderRadius: 10,
-    paddingHorizontal: 12,
+    borderRadius: 12,
+    paddingHorizontal: 14,
     paddingVertical: 12,
   },
   copyDateText: { fontSize: 16, fontWeight: "600" },
   inlineDatePickerWrap: {
     marginTop: 10,
-    borderWidth: 1,
-    borderRadius: 10,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderRadius: 12,
     overflow: "hidden",
   },
   inlineDatePickerHeader: {
     flexDirection: "row",
     justifyContent: "space-between",
     alignItems: "center",
-    paddingHorizontal: 12,
+    paddingHorizontal: 14,
     paddingVertical: 10,
     borderBottomWidth: StyleSheet.hairlineWidth,
   },
   datePickerToday: { fontSize: 15, fontWeight: "600" },
-  datePickerDone: { fontSize: 17, fontWeight: "600" },
+  datePickerDone: { fontSize: 16, fontWeight: "700" },
   copyActionButton: {
     flex: 1,
     borderWidth: 1,
-    borderRadius: 10,
-    paddingVertical: 12,
+    borderRadius: 14,
+    minHeight: 46,
     alignItems: "center",
+    justifyContent: "center",
   },
-  copyActionCancel: { fontSize: 14, fontWeight: "700" },
-  copyActionRun: { color: "#fff", fontSize: 14, fontWeight: "700" },
+  copyActionCancel: { fontSize: 15, fontWeight: "600" },
+  copyActionRun: { fontSize: 15, fontWeight: "700" },
   copyModalActions: {
     flexDirection: "row",
     gap: 10,
-    marginTop: 12,
+    marginTop: 14,
   },
   uncopiedList: {
     maxHeight: 260,
@@ -2062,10 +2138,10 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   uncopiedItem: {
-    borderWidth: 1,
-    borderRadius: 10,
-    paddingHorizontal: 10,
-    paddingVertical: 9,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderRadius: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
   },
   uncopiedTitle: { fontSize: 13, fontWeight: "700" },
   uncopiedMeta: {
@@ -2073,102 +2149,26 @@ const styles = StyleSheet.create({
     marginTop: 2,
     fontVariant: ["tabular-nums"],
   },
-  modalOverlay: {
+  editSheetContainer: {
     flex: 1,
-    justifyContent: "flex-end",
-    backgroundColor: "rgba(0,0,0,0.4)",
-  },
-  modalSheet: {
-    borderTopLeftRadius: 18,
-    borderTopRightRadius: 18,
-    height: "90%",
   },
   modalHeader: {
+    minHeight: 54,
     paddingHorizontal: 16,
-    paddingVertical: 14,
     borderBottomWidth: StyleSheet.hairlineWidth,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
   },
-  modalDeleteCenterRow: {
-    alignItems: "center",
-    paddingTop: 10,
-    paddingBottom: 4,
-  },
-  modalDeleteButton: {
-    minWidth: 120,
-    alignItems: "center",
+  modalHeaderSide: {
+    minWidth: 64,
     paddingVertical: 8,
-    borderRadius: 999,
-    borderWidth: 1,
-    borderColor: "#C25E6E",
+  },
+  modalHeaderRight: {
+    alignItems: "flex-end",
   },
   modalTitle: { fontSize: 17, fontWeight: "700" },
-  modalClose: { fontSize: 14, fontWeight: "600" },
-  modalDeleteText: { fontSize: 14, fontWeight: "700", color: "#C25E6E" },
+  modalClose: { fontSize: 16, fontWeight: "700" },
+  modalDeleteText: { fontSize: 16, fontWeight: "600" },
   modalEditorContainer: { flex: 1, minHeight: 0 },
-  typeToggle: {
-    flexDirection: "row",
-    borderWidth: 1,
-    borderRadius: 10,
-    overflow: "hidden",
-    marginBottom: 14,
-  },
-  typeButton: { flex: 1, paddingVertical: 10, alignItems: "center" },
-  typeText: { fontSize: 14, color: "#999", fontWeight: "600" },
-  inputLabel: { fontSize: 12, marginBottom: 6, marginTop: 4 },
-  textInput: {
-    borderWidth: 1,
-    borderRadius: 10,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-    fontSize: 16,
-    marginBottom: 10,
-  },
-  memoInput: { minHeight: 70, textAlignVertical: "top" },
-  selectorButton: {
-    borderWidth: 1,
-    borderRadius: 10,
-    paddingHorizontal: 12,
-    paddingVertical: 12,
-    marginBottom: 10,
-  },
-  selectorText: { fontSize: 15, fontWeight: "500" },
-  chipWrap: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    gap: 8,
-    marginBottom: 10,
-  },
-  chip: {
-    borderWidth: 1.5,
-    borderRadius: 16,
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-  },
-  chipText: { fontSize: 13, fontWeight: "600" },
-  updateButton: {
-    borderRadius: 10,
-    paddingVertical: 14,
-    alignItems: "center",
-    marginTop: 6,
-  },
-  updateButtonText: { color: "#fff", fontSize: 15, fontWeight: "700" },
-  datePickerOverlay: {
-    flex: 1,
-    justifyContent: "flex-end",
-    backgroundColor: "rgba(0,0,0,0.4)",
-  },
-  datePickerContainer: {
-    borderTopLeftRadius: 16,
-    borderTopRightRadius: 16,
-    paddingBottom: 20,
-  },
-  datePickerHeader: {
-    flexDirection: "row",
-    justifyContent: "flex-end",
-    padding: 16,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-  },
 });

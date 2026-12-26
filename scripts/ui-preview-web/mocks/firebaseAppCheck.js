@@ -2,6 +2,6 @@ export class ReactNativeFirebaseAppCheckProvider {
   configure() {}
 }
 
-export async function initializeAppCheck() {
+export function initializeAppCheck() {
   return {};
 }

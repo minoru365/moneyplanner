@@ -1,4 +1,3 @@
-import { Ionicons } from "@expo/vector-icons";
 import DateTimePicker from "@react-native-community/datetimepicker";
 import React, { useRef } from "react";
 import {
@@ -11,6 +10,10 @@ import {
     View,
 } from "react-native";
 
+import { IconSymbol } from "@/components/ui/IconSymbol";
+import { getCardShadow } from "@/components/ui/IosPrimitives";
+import type { AppTheme } from "@/constants/Themes";
+
 import {
     buildHistorySearchConditionSummary,
     type HistorySearchType,
@@ -22,14 +25,7 @@ import {
 
 export type HistorySearchDateTarget = "from" | "to";
 
-type HistorySearchPanelColors = {
-  mode: "light" | "dark";
-  text: string;
-  subText: string;
-  card: string;
-  border: string;
-  tint: string;
-};
+type HistorySearchPanelColors = AppTheme;
 
 type HistorySearchPanelProps = {
   colors: HistorySearchPanelColors;
@@ -158,13 +154,23 @@ export default function HistorySearchPanel({
       style={[
         styles.searchPanel,
         { backgroundColor: colors.card, borderColor: colors.border },
+        getCardShadow(colors),
       ]}
     >
       <View style={styles.searchSummaryHeaderOuter}>
         <TouchableOpacity
           style={styles.searchSummaryHeader}
           onPress={() => onExpandedChange(!expanded)}
+          activeOpacity={0.7}
         >
+          <View
+            style={[
+              styles.searchLeadingIcon,
+              { backgroundColor: colors.tintSoft },
+            ]}
+          >
+            <IconSymbol name="magnifyingglass" size={15} color={colors.tint} />
+          </View>
           <View style={styles.searchSummaryTextWrap}>
             <View style={styles.searchSummaryTitleRow}>
               <Text style={[styles.searchSummaryTitle, { color: colors.text }]}>
@@ -177,7 +183,14 @@ export default function HistorySearchPanel({
                     { backgroundColor: colors.tint },
                   ]}
                 >
-                  <Text style={styles.conditionBadgeText}>{summary.count}</Text>
+                  <Text
+                    style={[
+                      styles.conditionBadgeText,
+                      { color: colors.onTint },
+                    ]}
+                  >
+                    {summary.count}
+                  </Text>
                 </View>
               ) : null}
             </View>
@@ -191,22 +204,29 @@ export default function HistorySearchPanel({
               {summary.label}
             </Text>
           </View>
-          <Ionicons
-            name={expanded ? "chevron-up" : "chevron-down"}
+          <IconSymbol
+            name={expanded ? "chevron.up" : "chevron.down"}
             size={18}
-            color={colors.tint}
+            color={colors.subText}
           />
         </TouchableOpacity>
         {hasConditions ? (
           <TouchableOpacity
             style={[
               styles.searchClearIconButton,
-              { borderColor: colors.border },
+              {
+                borderColor: colors.border,
+                backgroundColor: colors.surfaceSecondary,
+              },
             ]}
             onPress={onClearConditions}
             accessibilityLabel="検索条件をクリア"
           >
-            <Ionicons name="close-circle" size={16} color={colors.subText} />
+            <IconSymbol
+              name="xmark.circle.fill"
+              size={15}
+              color={colors.subText}
+            />
             <Text
               style={[styles.searchClearIconLabel, { color: colors.subText }]}
             >
@@ -245,7 +265,7 @@ export default function HistorySearchPanel({
                   <Text
                     style={[
                       styles.searchChipText,
-                      { color: type === value ? "#fff" : colors.subText },
+                      { color: type === value ? colors.onTint : colors.subText },
                     ]}
                   >
                     {label}
@@ -274,7 +294,7 @@ export default function HistorySearchPanel({
                     <Text
                       style={[
                         styles.searchChipText,
-                        { color: accountName ? colors.text : "#fff" },
+                        { color: accountName ? colors.text : colors.onTint },
                       ]}
                     >
                       指定なし
@@ -295,7 +315,7 @@ export default function HistorySearchPanel({
                       <Text
                         style={[
                           styles.searchChipText,
-                          { color: accountName === name ? "#fff" : colors.text },
+                          { color: accountName === name ? colors.onTint : colors.text },
                         ]}
                       >
                         {name}
@@ -329,7 +349,7 @@ export default function HistorySearchPanel({
                     <Text
                       style={[
                         styles.searchChipText,
-                        { color: categoryName ? colors.text : "#fff" },
+                        { color: categoryName ? colors.text : colors.onTint },
                       ]}
                     >
                       指定なし
@@ -355,7 +375,7 @@ export default function HistorySearchPanel({
                         style={[
                           styles.searchChipText,
                           {
-                            color: categoryName === name ? "#fff" : colors.text,
+                            color: categoryName === name ? colors.onTint : colors.text,
                           },
                         ]}
                       >
@@ -387,7 +407,7 @@ export default function HistorySearchPanel({
                         <Text
                           style={[
                             styles.searchChipText,
-                            { color: breakdownName ? colors.text : "#fff" },
+                            { color: breakdownName ? colors.text : colors.onTint },
                           ]}
                         >
                           指定なし
@@ -410,7 +430,7 @@ export default function HistorySearchPanel({
                               styles.searchChipText,
                               {
                                 color:
-                                  breakdownName === name ? "#fff" : colors.text,
+                                  breakdownName === name ? colors.onTint : colors.text,
                               },
                             ]}
                           >
@@ -454,7 +474,7 @@ export default function HistorySearchPanel({
                         <Text
                           style={[
                             styles.searchChipText,
-                            { color: storeName ? colors.text : "#fff" },
+                            { color: storeName ? colors.text : colors.onTint },
                           ]}
                         >
                           指定なし
@@ -477,7 +497,7 @@ export default function HistorySearchPanel({
                               styles.searchChipText,
                               {
                                 color:
-                                  storeName === name ? "#fff" : colors.text,
+                                  storeName === name ? colors.onTint : colors.text,
                               },
                             ]}
                           >
@@ -613,8 +633,19 @@ export default function HistorySearchPanel({
             ]}
             onPress={onSubmit}
           >
-            <Ionicons name="search" size={16} color="#fff" />
-            <Text style={styles.searchSubmitButtonText}>検索</Text>
+            <IconSymbol
+              name="magnifyingglass"
+              size={16}
+              color={colors.onTint}
+            />
+            <Text
+              style={[
+                styles.searchSubmitButtonText,
+                { color: colors.onTint },
+              ]}
+            >
+              検索
+            </Text>
           </TouchableOpacity>
         </>
       )}
@@ -624,17 +655,25 @@ export default function HistorySearchPanel({
 
 const styles = StyleSheet.create({
   searchPanel: {
-    marginHorizontal: 12,
-    marginBottom: 8,
-    borderWidth: 1,
-    borderRadius: 10,
-    padding: 10,
+    marginHorizontal: 16,
+    marginBottom: 10,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderRadius: 16,
+    paddingHorizontal: 14,
+    paddingVertical: 11,
+  },
+  searchLeadingIcon: {
+    width: 30,
+    height: 30,
+    borderRadius: 8,
+    alignItems: "center",
+    justifyContent: "center",
   },
   searchLabel: {
     fontSize: 12,
     fontWeight: "700",
     marginBottom: 6,
-    marginTop: 8,
+    marginTop: 10,
   },
   searchSummaryHeaderOuter: {
     flexDirection: "row",
@@ -651,11 +690,11 @@ const styles = StyleSheet.create({
   searchClearIconButton: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 3,
-    paddingHorizontal: 8,
-    paddingVertical: 4,
-    borderRadius: 12,
-    borderWidth: 1,
+    gap: 4,
+    paddingHorizontal: 9,
+    paddingVertical: 5,
+    borderRadius: 999,
+    borderWidth: StyleSheet.hairlineWidth,
     marginLeft: 8,
   },
   searchClearIconLabel: {
@@ -666,11 +705,10 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     gap: 6,
-    marginBottom: 3,
+    marginBottom: 2,
   },
-  searchSummaryTitle: { fontSize: 13, fontWeight: "700" },
-  searchSummaryLabel: { fontSize: 12, fontWeight: "600" },
-  searchSummaryAction: { fontSize: 13, fontWeight: "700" },
+  searchSummaryTitle: { fontSize: 14, fontWeight: "600" },
+  searchSummaryLabel: { fontSize: 12, fontWeight: "500" },
   conditionBadge: {
     minWidth: 20,
     height: 20,
@@ -679,64 +717,51 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
   },
-  conditionBadgeText: { color: "#fff", fontSize: 11, fontWeight: "700" },
-  searchTypeToggle: {
-    flexDirection: "row",
-    borderWidth: 1,
-    borderRadius: 9,
-    overflow: "hidden",
-    marginBottom: 8,
-  },
-  searchTypeButton: {
-    flex: 1,
-    paddingVertical: 8,
-    alignItems: "center",
-  },
-  searchTypeText: { fontSize: 13, fontWeight: "700", color: "#999" },
+  conditionBadgeText: { fontSize: 11, fontWeight: "700" },
   searchChipRow: { flexDirection: "row", gap: 8, paddingRight: 8 },
   searchChip: {
     borderWidth: 1,
-    borderRadius: 16,
-    paddingHorizontal: 12,
+    borderRadius: 999,
+    paddingHorizontal: 13,
     paddingVertical: 7,
   },
-  searchChipText: { fontSize: 13, fontWeight: "700" },
+  searchChipText: { fontSize: 13, fontWeight: "600" },
   searchInput: {
-    borderWidth: 1,
-    borderRadius: 9,
-    paddingHorizontal: 10,
-    paddingVertical: 9,
-    fontSize: 14,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderRadius: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    fontSize: 15,
   },
   searchDateRow: { flexDirection: "row", gap: 8 },
   searchDateButton: {
     flex: 1,
-    borderWidth: 1,
-    borderRadius: 9,
-    paddingHorizontal: 10,
-    paddingVertical: 9,
-  },
-  searchDateText: { fontSize: 12, fontWeight: "700" },
-  searchClearButton: {
-    alignItems: "center",
-    borderWidth: 1,
-    borderRadius: 9,
-    marginTop: 10,
-    paddingHorizontal: 10,
-    paddingVertical: 9,
-  },
-  searchClearText: { fontSize: 13, fontWeight: "700" },
-  searchSubmitButton: {
-    marginTop: 12,
-    borderRadius: 9,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderRadius: 10,
     paddingHorizontal: 12,
     paddingVertical: 10,
+  },
+  searchDateText: { fontSize: 13, fontWeight: "600" },
+  searchClearButton: {
+    alignItems: "center",
+    borderWidth: StyleSheet.hairlineWidth,
+    borderRadius: 12,
+    marginTop: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 11,
+  },
+  searchClearText: { fontSize: 14, fontWeight: "600" },
+  searchSubmitButton: {
+    marginTop: 12,
+    borderRadius: 12,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
     gap: 6,
   },
-  searchSubmitButtonText: { color: "#fff", fontSize: 14, fontWeight: "700" },
+  searchSubmitButtonText: { fontSize: 15, fontWeight: "700" },
   inlineDatePickerWrap: {
     marginTop: 10,
     borderWidth: 1,

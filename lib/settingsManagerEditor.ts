@@ -4,6 +4,7 @@ type Category = {
   id?: string | number;
   name: string;
   color: string;
+  icon?: string | null;
   type?: TransactionType;
   isDefault?: boolean;
 };
@@ -29,6 +30,7 @@ export type SettingsManagerTab = "category" | "breakdown" | "account";
 export type CategoryEditorDraft = {
   name: string;
   color: string;
+  icon?: string | null;
 };
 
 export type BreakdownEditorDraft = {
@@ -68,6 +70,7 @@ export function buildCategoryEditorDraft(
   return {
     name: category.name,
     color: category.color,
+    ...(category.icon !== undefined ? { icon: category.icon } : {}),
   };
 }
 

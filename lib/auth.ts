@@ -4,9 +4,12 @@ import {
   getAuth,
   onAuthStateChanged,
   reauthenticateWithCredential,
+  revokeToken,
   signInWithCredential,
   signOut as firebaseSignOut,
-  type FirebaseAuthTypes,
+  type AuthCredential,
+  type User,
+  type UserCredential,
 } from "@react-native-firebase/auth";
 import * as AppleAuthentication from "expo-apple-authentication";
 import { useEffect, useState } from "react";
@@ -14,19 +17,19 @@ import { useEffect, useState } from "react";
 /**
  * Apple Sign-In でログイン
  */
-export async function signInWithApple(): Promise<FirebaseAuthTypes.UserCredential> {
+export async function signInWithApple(): Promise<UserCredential> {
   const appleCredential = await createAppleAuthCredential();
 
   return signInWithCredential(getAuth(), appleCredential);
 }
 
-async function createAppleAuthCredential(): Promise<FirebaseAuthTypes.AuthCredential> {
+async function createAppleAuthCredential(): Promise<AuthCredential> {
   const { credential } = await createAppleAuthResult();
   return credential;
 }
 
 async function createAppleAuthResult(): Promise<{
-  credential: FirebaseAuthTypes.AuthCredential;
+  credential: AuthCredential;
   authorizationCode: string | null;
 }> {
   const credential = await AppleAuthentication.signInAsync({
@@ -75,9 +78,8 @@ export async function reauthenticateAndRevokeAppleToken(): Promise<void> {
   if (!authorizationCode) return;
 
   try {
-    // modular API の revokeAccessToken はネイティブ未実装のため、
-    // namespaced の revokeToken を使う
-    await getAuth().revokeToken(authorizationCode);
+    // iOS の Apple Sign-In トークン失効は modular API の revokeToken を使う
+    await revokeToken(getAuth(), authorizationCode);
   } catch (error) {
     console.warn("Apple Sign-In トークンの失効に失敗しました", error);
   }
@@ -125,7 +127,7 @@ export async function signOut(): Promise<void> {
 /**
  * 現在のユーザーを取得
  */
-export function getCurrentUser(): FirebaseAuthTypes.User | null {
+export function getCurrentUser(): User | null {
   return getAuth().currentUser;
 }
 
@@ -133,7 +135,7 @@ export function getCurrentUser(): FirebaseAuthTypes.User | null {
  * 認証状態を監視するReactフック
  */
 export function useAuth() {
-  const [user, setUser] = useState<FirebaseAuthTypes.User | null>(
+  const [user, setUser] = useState<User | null>(
     getAuth().currentUser,
   );
   const [loading, setLoading] = useState(true);

@@ -12,6 +12,7 @@ type SummaryTransaction = {
   categoryId?: string | null;
   categoryName?: string;
   categoryColor?: string;
+  categoryIcon?: string | null;
 };
 
 type BudgetSource = {
@@ -24,6 +25,7 @@ type CategorySource = {
   name: string;
   type: TransactionType;
   color: string;
+  icon?: string | null;
 };
 
 function isInMonth(date: string, year: number, month: number): boolean {
@@ -44,7 +46,14 @@ export function buildMonthCategorySummaryFromTransactions(
   transactions: SummaryTransaction[],
   year: number,
   month: number,
+  categories?: CategorySource[],
 ): MonthlyCategorySummary[] {
+  const categoryById = new Map<string, CategorySource>();
+  if (categories) {
+    for (const cat of categories) {
+      categoryById.set(cat.id, cat);
+    }
+  }
   const summaryMap = new Map<string, MonthlyCategorySummary>();
 
   for (const tx of transactions) {
@@ -57,11 +66,15 @@ export function buildMonthCategorySummaryFromTransactions(
       continue;
     }
 
+    const masterCat = tx.categoryId ? categoryById.get(tx.categoryId) : undefined;
+    const resolvedIcon = masterCat ? masterCat.icon : tx.categoryIcon;
+
     summaryMap.set(key, {
       type: tx.type,
       categoryId,
-      categoryName: tx.categoryName || "未分類",
-      categoryColor: tx.categoryColor || "#666666",
+      categoryName: masterCat?.name || tx.categoryName || "未分類",
+      categoryColor: masterCat?.color || tx.categoryColor || "#666666",
+      ...(resolvedIcon !== undefined ? { categoryIcon: resolvedIcon } : {}),
       total: tx.amount,
     });
   }
@@ -80,13 +93,17 @@ export function buildBudgetStatusesFromData(input: {
   categories: CategorySource[];
   fromCache?: boolean;
 }): BudgetStatus[] {
-  const categoryMap = new Map<string, { name: string; color: string }>();
+  const categoryMap = new Map<
+    string,
+    { name: string; color: string; icon?: string | null }
+  >();
   const expenseCategoryIdByName = new Map<string, string>();
   for (const category of input.categories) {
     if (category.type === "expense") {
       categoryMap.set(category.id, {
         name: category.name,
         color: category.color,
+        ...(category.icon !== undefined ? { icon: category.icon } : {}),
       });
       expenseCategoryIdByName.set(normalize(category.name), category.id);
     }
@@ -115,6 +132,7 @@ export function buildBudgetStatusesFromData(input: {
       categoryId: budget.categoryId,
       categoryName: category.name,
       categoryColor: category.color,
+      ...(category.icon !== undefined ? { categoryIcon: category.icon } : {}),
       budgetAmount: budget.amount,
       spentAmount,
       usageRate,

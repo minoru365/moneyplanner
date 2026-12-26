@@ -1,6 +1,3 @@
-export const documentDirectory = "mock://documents/";
-export const cacheDirectory = "mock://cache/";
-
 const memoryFiles = new Map();
 
 function getQueryTheme() {
@@ -9,34 +6,62 @@ function getQueryTheme() {
   return params.get("theme");
 }
 
-export async function getInfoAsync(uri) {
-  if (uri.endsWith("theme-preference.json") && getQueryTheme()) {
-    return { exists: true, isDirectory: false, uri };
+function resolveUri(parts) {
+  return parts
+    .map((part) => (typeof part === "string" ? part : (part?.uri ?? "")))
+    .reduce((acc, part) => {
+      if (!acc) return part;
+      const trimmedAcc = acc.endsWith("/") ? acc.slice(0, -1) : acc;
+      const trimmedPart = part.startsWith("/") ? part.slice(1) : part;
+      return `${trimmedAcc}/${trimmedPart}`;
+    }, "");
+}
+
+export const EncodingType = {
+  UTF8: "utf8",
+  Base64: "base64",
+};
+
+export const Paths = {
+  document: { uri: "mock://documents/" },
+  cache: { uri: "mock://cache/" },
+};
+
+export class File {
+  constructor(...uris) {
+    this.uri = resolveUri(uris);
   }
-  return { exists: memoryFiles.has(uri), isDirectory: false, uri };
-}
 
-export async function readAsStringAsync(uri) {
-  if (uri.endsWith("theme-preference.json")) {
-    const theme = getQueryTheme();
-    if (theme) return JSON.stringify({ themeId: theme });
+  get exists() {
+    if (this.uri.endsWith("theme-preference.json") && getQueryTheme()) {
+      return true;
+    }
+    return memoryFiles.has(this.uri);
   }
-  return memoryFiles.get(uri) ?? "";
-}
 
-export async function writeAsStringAsync(uri, content) {
-  memoryFiles.set(uri, content);
-}
+  async text() {
+    if (this.uri.endsWith("theme-preference.json")) {
+      const theme = getQueryTheme();
+      if (theme) return JSON.stringify({ themeId: theme });
+    }
+    return memoryFiles.get(this.uri) ?? "";
+  }
 
-export async function deleteAsync(uri) {
-  memoryFiles.delete(uri);
+  async base64() {
+    return memoryFiles.get(this.uri) ?? "";
+  }
+
+  async write(content) {
+    memoryFiles.set(this.uri, typeof content === "string" ? content : "");
+  }
+
+  delete() {
+    memoryFiles.delete(this.uri);
+  }
 }
 
 export default {
-  documentDirectory,
-  cacheDirectory,
-  getInfoAsync,
-  readAsStringAsync,
-  writeAsStringAsync,
-  deleteAsync,
+  EncodingType,
+  Paths,
+  File,
 };

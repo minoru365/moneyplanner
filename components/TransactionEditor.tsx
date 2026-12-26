@@ -1,31 +1,40 @@
 import DateTimePicker from "@react-native-community/datetimepicker";
 import React, { useMemo, useState } from "react";
 import {
-    Alert,
-    InputAccessoryView,
-    Keyboard,
-    Modal,
-    Platform,
-    ScrollView,
-    StyleSheet,
-    Text,
-    TextInput,
-    TouchableOpacity,
-    View,
+  Alert,
+  InputAccessoryView,
+  Keyboard,
+  Modal,
+  Platform,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  TouchableOpacity,
+  View,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import MoneyInputModal from "@/components/MoneyInputModal";
+import { IconSymbol } from "@/components/ui/IconSymbol";
+import {
+  CategoryBadge,
+  getCardShadow,
+  IosGroupedSection,
+  IosListRow,
+  IosSegmentedControl,
+} from "@/components/ui/IosPrimitives";
+import type { AppTheme } from "@/constants/Themes";
 import { TransactionType } from "@/lib/firestore";
 import {
-    buildVisibleStorePickerOptions,
-    type StorePickerOption,
+  buildVisibleStorePickerOptions,
+  type StorePickerOption,
 } from "@/lib/storeOptions";
 import { formatTransactionAmountInputDisplay } from "@/lib/transactionAmountInput";
 import {
-    buildCategoryDisplayName,
-    getBreakdownChoicesForCategory,
-    getCategoryModalNextStep,
+  buildCategoryDisplayName,
+  getBreakdownChoicesForCategory,
+  getCategoryModalNextStep,
 } from "@/lib/transactionEditorPresentation";
 
 type EditorId = string | number;
@@ -40,6 +49,7 @@ type Category = {
   id: EditorId;
   name: string;
   color: string;
+  icon?: string | null;
 };
 
 type Breakdown = {
@@ -52,18 +62,8 @@ type CategoryModalStep = "category" | "breakdown";
 
 const ACCOUNT_PICKER_PRELOAD_TIMEOUT_MS = 900;
 
-type ThemeColors = {
-  mode: "light" | "dark";
-  text: string;
-  subText: string;
-  background: string;
-  card: string;
-  border: string;
-  tint: string;
-};
-
 type Props = {
-  colors: ThemeColors;
+  colors: AppTheme;
   type: TransactionType;
   amountRaw: string;
   date: string;
@@ -79,6 +79,7 @@ type Props = {
   incomeColor: string;
   expenseColor: string;
   footerBottomPadding: number;
+  isInsideModal?: boolean;
   onAccountPickerOpen?: () => void | Promise<unknown>;
   onStorePickerOpen?: () => void | Promise<unknown>;
   submitLabel: string;
@@ -102,7 +103,7 @@ function formatDate(date: Date): string {
 
 function displayDate(dateStr: string): string {
   const [y, m, d] = dateStr.split("-");
-  return `${y}年${parseInt(m)}月${parseInt(d)}日`;
+  return `${y}年${parseInt(m, 10)}月${parseInt(d, 10)}日`;
 }
 
 async function waitForOptionalPreload(
@@ -140,6 +141,7 @@ export default function TransactionEditor({
   incomeColor,
   expenseColor,
   footerBottomPadding,
+  isInsideModal = false,
   onAccountPickerOpen,
   onStorePickerOpen,
   submitLabel,
@@ -153,9 +155,6 @@ export default function TransactionEditor({
   onMemoChange,
   onSubmit,
 }: Props) {
-  // RNの Modal は別ネイティブウィンドウに描画されるため、Modal内の SafeAreaView は
-  // inset計測に失敗して0になることがある（閉じるボタンがノッチに被る。issue #3）。
-  // ルートの SafeAreaProvider からJS値として取れる useSafeAreaInsets を使う。
   const insets = useSafeAreaInsets();
   const [showDatePicker, setShowDatePicker] = useState(false);
   const [showAmountModal, setShowAmountModal] = useState(false);
@@ -179,6 +178,10 @@ export default function TransactionEditor({
   const keyboardAccessoryViewId = "transaction-editor-keyboard-accessory";
 
   const activeColor = type === "income" ? incomeColor : expenseColor;
+  const activeOnColor =
+    type === "income" ? colors.onIncome : colors.onExpense;
+  const activeSoftColor =
+    type === "income" ? colors.incomeSoft : colors.expenseSoft;
   const amountDisplay = formatTransactionAmountInputDisplay(amountRaw);
   const selectedCategory = useMemo(
     () => categories.find((c) => c.id === categoryId) ?? null,
@@ -198,10 +201,12 @@ export default function TransactionEditor({
     () => getBreakdownChoicesForCategory(categoryId, breakdowns),
     [breakdowns, categoryId],
   );
-  const categoryDisplayName = buildCategoryDisplayName({
-    categoryName: selectedCategory?.name,
-    breakdownName: selectedBreakdown?.name,
-  });
+  const categoryDisplayName = selectedCategory
+    ? buildCategoryDisplayName({
+        categoryName: selectedCategory.name,
+        breakdownName: selectedBreakdown?.name,
+      })
+    : "";
   const filteredStores = useMemo(() => {
     return buildVisibleStorePickerOptions(storeOptions, storeSearchQuery);
   }, [storeOptions, storeSearchQuery]);
@@ -248,7 +253,6 @@ export default function TransactionEditor({
       setModalBreakdownChoices(nextBreakdowns);
 
       if (getCategoryModalNextStep(nextBreakdowns.length) === "close") {
-        // 内訳なしカテゴリは即確定
         onCategoryChange(cat.id);
         onBreakdownChange(null);
         setPendingBreakdown(null);
@@ -256,8 +260,6 @@ export default function TransactionEditor({
         return;
       }
 
-      // 内訳ありカテゴリは内訳確定まで親に反映しない
-      // （途中で閉じた場合は選択前の状態を維持する）
       setCategoryModalStep("breakdown");
     } finally {
       setCategorySelectionLoadingId(null);
@@ -273,172 +275,256 @@ export default function TransactionEditor({
     closeCategoryPicker();
   };
 
+  const sheetTopPadding = Platform.OS === "ios" ? 0 : insets.top;
+
   return (
     <>
       <View style={styles.container}>
+        {/* 上部固定エリア：収入/支出・金額・メモ（スクロールで見切れない） */}
         <View
           style={[
             styles.fixedTop,
             {
-              borderBottomColor: colors.border,
               backgroundColor: colors.background,
+              borderBottomColor: colors.separator,
             },
           ]}
         >
-          <View
-            style={[
-              styles.typeToggle,
-              { backgroundColor: colors.card, borderColor: colors.border },
-            ]}
-          >
-            <TouchableOpacity
-              style={[
-                styles.typeButton,
-                type === "income" && { backgroundColor: incomeColor },
-              ]}
-              onPress={() => onTypeChange("income")}
-            >
-              <Text
-                style={[
-                  styles.typeButtonText,
-                  type === "income" && styles.typeButtonTextActive,
-                ]}
-              >
-                収入
-              </Text>
-            </TouchableOpacity>
-            <TouchableOpacity
-              style={[
-                styles.typeButton,
-                type === "expense" && { backgroundColor: expenseColor },
-              ]}
-              onPress={() => onTypeChange("expense")}
-            >
-              <Text
-                style={[
-                  styles.typeButtonText,
-                  type === "expense" && styles.typeButtonTextActive,
-                ]}
-              >
-                支出
-              </Text>
-            </TouchableOpacity>
-          </View>
-
-          <View
-            style={[
-              styles.card,
-              { backgroundColor: colors.card, borderColor: colors.border },
-            ]}
-          >
-            <View style={styles.amountRow}>
-              <Text style={[styles.yen, { color: activeColor }]}>¥</Text>
-              <TouchableOpacity
-                style={styles.amountInputButton}
-                onPress={() => {
-                  Keyboard.dismiss();
-                  setShowAmountModal(true);
-                }}
-              >
-                <Text
-                  numberOfLines={1}
-                  adjustsFontSizeToFit
-                  minimumFontScale={0.5}
-                  style={[
-                    styles.amountInputText,
-                    { color: amountRaw ? activeColor : colors.subText },
-                  ]}
-                >
-                  {amountDisplay.replace(/^¥/, "") || "0"}
-                </Text>
-              </TouchableOpacity>
-            </View>
-          </View>
-
-          <TextInput
-            style={[
-              styles.memoInput,
+          <IosSegmentedControl
+            colors={colors}
+            value={type}
+            onChange={onTypeChange}
+            options={[
               {
-                color: colors.text,
-                backgroundColor: colors.card,
-                borderColor: isMemoFocused ? colors.tint : colors.border,
+                value: "income",
+                label: "収入",
+                activeColor: incomeColor,
+                onActiveColor: colors.onIncome,
+              },
+              {
+                value: "expense",
+                label: "支出",
+                activeColor: expenseColor,
+                onActiveColor: colors.onExpense,
               },
             ]}
-            value={memo}
-            onChangeText={onMemoChange}
-            onFocus={() => setIsMemoFocused(true)}
-            onBlur={() => setIsMemoFocused(false)}
-            placeholder="メモを入力（任意）"
-            placeholderTextColor={colors.subText}
-            multiline
-            maxLength={100}
-            returnKeyType="done"
-            blurOnSubmit
-            onSubmitEditing={Keyboard.dismiss}
-            inputAccessoryViewID={
-              Platform.OS === "ios" ? keyboardAccessoryViewId : undefined
-            }
+            style={styles.segmentWrap}
           />
-          {Platform.OS === "ios" && isMemoFocused ? (
-            <TouchableOpacity
-              style={[styles.memoDoneButton, { borderColor: colors.border }]}
-              onPress={Keyboard.dismiss}
-            >
-              <Text style={[styles.memoDoneButtonText, { color: colors.tint }]}>
-                メモ入力を完了
-              </Text>
-            </TouchableOpacity>
-          ) : null}
-        </View>
 
-        <ScrollView
-          style={styles.scrollArea}
-          contentContainerStyle={styles.scrollContent}
-          keyboardShouldPersistTaps="handled"
-        >
           <TouchableOpacity
+            activeOpacity={0.8}
             style={[
-              styles.card,
-              { backgroundColor: colors.card, borderColor: colors.border },
+              styles.amountHeroCard,
+              {
+                backgroundColor: colors.card,
+                borderColor: colors.border,
+              },
+              getCardShadow(colors),
             ]}
-            onPress={() => setShowDatePicker(true)}
+            onPress={() => {
+              Keyboard.dismiss();
+              setShowAmountModal(true);
+            }}
+            accessibilityRole="button"
+            accessibilityLabel="金額を入力"
           >
-            <Text style={[styles.dateText, { color: colors.text }]}>
-              {displayDate(date)}
-            </Text>
+            <View style={styles.amountHeroHeader}>
+              <View
+                style={[
+                  styles.amountTypePill,
+                  { backgroundColor: activeSoftColor },
+                ]}
+              >
+                <Text
+                  style={[styles.amountTypePillText, { color: activeColor }]}
+                >
+                  {type === "income" ? "収入金額" : "支出金額"}
+                </Text>
+              </View>
+              <Text style={[styles.amountEditHint, { color: colors.subText }]}>
+                タップして入力
+              </Text>
+            </View>
+            <View style={styles.amountRow}>
+              <Text style={[styles.yen, { color: activeColor }]}>¥</Text>
+              <Text
+                numberOfLines={1}
+                adjustsFontSizeToFit
+                minimumFontScale={0.5}
+                style={[
+                  styles.amountInputText,
+                  { color: amountRaw ? activeColor : colors.subText },
+                ]}
+              >
+                {amountDisplay.replace(/^¥/, "") || "0"}
+              </Text>
+            </View>
           </TouchableOpacity>
 
           <View
             style={[
-              styles.card,
-              { backgroundColor: colors.card, borderColor: colors.border },
+              styles.memoCardOuter,
+              {
+                backgroundColor: colors.card,
+                borderColor: isMemoFocused ? colors.tint : colors.border,
+                borderWidth: isMemoFocused ? 1.5 : StyleSheet.hairlineWidth,
+              },
+              getCardShadow(colors),
             ]}
           >
-            <TouchableOpacity
-              style={[
-                styles.selectorButton,
-                { borderColor: selectedAccount ? colors.tint : colors.border },
-              ]}
-              onPress={() => {
-                void openAccountPicker();
-              }}
-            >
-              <Text
+            <View style={styles.memoRow}>
+              <View
                 style={[
-                  styles.selectorValue,
-                  { color: selectedAccount ? colors.text : colors.subText },
+                  styles.memoIconBadge,
+                  { backgroundColor: colors.surfaceSecondary },
                 ]}
               >
-                {selectedAccount?.name ?? "口座を選択"}
-              </Text>
-              <Text style={[styles.selectorAction, { color: colors.tint }]}>
-                選択
-              </Text>
-            </TouchableOpacity>
+                <IconSymbol
+                  name="note.text"
+                  size={15}
+                  color={colors.subText}
+                />
+              </View>
+              <TextInput
+                style={[styles.memoInput, { color: colors.text }]}
+                value={memo}
+                onChangeText={onMemoChange}
+                onFocus={() => setIsMemoFocused(true)}
+                onBlur={() => setIsMemoFocused(false)}
+                placeholder="メモを入力（任意）"
+                placeholderTextColor={colors.subText}
+                multiline
+                maxLength={100}
+                returnKeyType="done"
+                blurOnSubmit
+                onSubmitEditing={Keyboard.dismiss}
+                inputAccessoryViewID={
+                  Platform.OS === "ios" ? keyboardAccessoryViewId : undefined
+                }
+              />
+            </View>
+            {Platform.OS === "ios" && isMemoFocused ? (
+              <TouchableOpacity
+                style={[
+                  styles.memoDoneButton,
+                  { borderTopColor: colors.separator },
+                ]}
+                onPress={Keyboard.dismiss}
+              >
+                <Text
+                  style={[styles.memoDoneButtonText, { color: colors.tint }]}
+                >
+                  メモ入力を完了
+                </Text>
+              </TouchableOpacity>
+            ) : null}
           </View>
+        </View>
 
-          {Platform.OS === "ios" ? (
-            <Modal transparent animationType="slide" visible={showDatePicker}>
+        {/* 中央スクロールエリア：日付・口座・カテゴリ・お店 */}
+        <ScrollView
+          style={styles.scrollArea}
+          contentContainerStyle={styles.scrollContent}
+          keyboardShouldPersistTaps="handled"
+          showsVerticalScrollIndicator={false}
+        >
+          <IosGroupedSection colors={colors} style={styles.detailsGroup}>
+            <IosListRow
+              colors={colors}
+              icon="calendar"
+              iconColor={colors.tint}
+              iconBg={colors.tintSoft}
+              label="日付"
+              value={displayDate(date)}
+              showChevron
+              onPress={() => {
+                Keyboard.dismiss();
+                setShowDatePicker(true);
+              }}
+            />
+            <IosListRow
+              colors={colors}
+              icon="building.columns.fill"
+              iconColor={colors.income}
+              iconBg={colors.incomeSoft}
+              label="口座"
+              value={selectedAccount?.name}
+              valuePlaceholder="選択する"
+              showChevron
+              showDivider
+              onPress={() => {
+                Keyboard.dismiss();
+                void openAccountPicker();
+              }}
+            />
+            <IosListRow
+              colors={colors}
+              icon={selectedCategory ? undefined : "tag.fill"}
+              iconColor={colors.expense}
+              iconBg={colors.expenseSoft}
+              leading={
+                selectedCategory ? (
+                  <CategoryBadge
+                    color={selectedCategory.color}
+                    icon={selectedCategory.icon}
+                    categoryName={selectedCategory.name}
+                    size={30}
+                  />
+                ) : undefined
+              }
+              label="カテゴリ"
+              value={categoryDisplayName}
+              valuePlaceholder="選択する"
+              showChevron
+              showDivider
+              onPress={() => {
+                Keyboard.dismiss();
+                openCategoryPicker();
+              }}
+            />
+            {type === "expense" ? (
+              <IosListRow
+                colors={colors}
+                icon="storefront.fill"
+                iconColor={colors.warning}
+                iconBg={colors.warningSoft}
+                label="お店"
+                value={storeName}
+                valuePlaceholder="任意"
+                showChevron={!storeName}
+                showDivider
+                trailing={
+                  storeName ? (
+                    <TouchableOpacity
+                      style={styles.storeClearButton}
+                      hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+                      onPress={() => onStoreChange("")}
+                      accessibilityRole="button"
+                      accessibilityLabel="お店をクリア"
+                    >
+                      <IconSymbol
+                        name="xmark.circle.fill"
+                        size={18}
+                        color={colors.subText}
+                      />
+                    </TouchableOpacity>
+                  ) : undefined
+                }
+                onPress={() => {
+                  Keyboard.dismiss();
+                  openStorePicker();
+                }}
+              />
+            ) : null}
+          </IosGroupedSection>
+
+          {Platform.OS === "ios" && !isInsideModal ? (
+            <Modal
+              transparent
+              animationType="slide"
+              visible={showDatePicker}
+              onRequestClose={() => setShowDatePicker(false)}
+            >
               <View style={styles.datePickerOverlay}>
                 <View
                   style={[
@@ -449,7 +535,7 @@ export default function TransactionEditor({
                   <View
                     style={[
                       styles.datePickerHeader,
-                      { borderBottomColor: colors.border },
+                      { borderBottomColor: colors.separator },
                     ]}
                   >
                     <TouchableOpacity
@@ -482,7 +568,7 @@ export default function TransactionEditor({
                 </View>
               </View>
             </Modal>
-          ) : (
+          ) : Platform.OS !== "ios" ? (
             showDatePicker && (
               <DateTimePicker
                 value={new Date(date)}
@@ -494,101 +580,78 @@ export default function TransactionEditor({
                 }}
               />
             )
-          )}
-
-          <View
-            style={[
-              styles.card,
-              { backgroundColor: colors.card, borderColor: colors.border },
-            ]}
-          >
-            <TouchableOpacity
-              style={[
-                styles.selectorButton,
-                { borderColor: selectedCategory?.color || colors.border },
-              ]}
-              onPress={openCategoryPicker}
-            >
-              {selectedCategory?.color ? (
-                <View
-                  style={[styles.fullCategoryDot, { backgroundColor: selectedCategory.color }]}
-                />
-              ) : null}
-              <Text
-                style={[
-                  styles.selectorValue,
-                  { color: selectedCategory ? colors.text : colors.subText },
-                ]}
-              >
-                {categoryDisplayName}
-              </Text>
-              <Text style={[styles.selectorAction, { color: colors.tint }]}>
-                選択
-              </Text>
-            </TouchableOpacity>
-          </View>
-
-          {type === "expense" && (
-            <View
-              style={[
-                styles.card,
-                { backgroundColor: colors.card, borderColor: colors.border },
-              ]}
-            >
-              <TouchableOpacity
-                style={[
-                  styles.selectorButton,
-                  { borderColor: storeName ? colors.tint : colors.border },
-                ]}
-                onPress={openStorePicker}
-              >
-                <Text
-                  style={[
-                    styles.selectorValue,
-                    { color: storeName ? colors.text : colors.subText },
-                  ]}
-                >
-                  {storeName || "お店を選択"}
-                </Text>
-                {storeName ? (
-                  <TouchableOpacity
-                    style={styles.storeClearButton}
-                    hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
-                    onPress={() => onStoreChange("")}
-                  >
-                    <Text
-                      style={[styles.selectorAction, { color: colors.subText }]}
-                    >
-                      ✕
-                    </Text>
-                  </TouchableOpacity>
-                ) : (
-                  <Text style={[styles.selectorAction, { color: colors.tint }]}>
-                    選択
-                  </Text>
-                )}
-              </TouchableOpacity>
-            </View>
-          )}
+          ) : null}
         </ScrollView>
 
+        {/* 下部固定 保存ボタン */}
         <View
           style={[
             styles.fixedBottom,
             {
-              borderTopColor: colors.border,
               backgroundColor: colors.background,
               paddingBottom: footerBottomPadding,
             },
           ]}
         >
           <TouchableOpacity
-            style={[styles.submitButton, { backgroundColor: activeColor }]}
+            activeOpacity={0.85}
+            style={[
+              styles.submitButton,
+              { backgroundColor: activeColor },
+              getCardShadow(colors),
+            ]}
             onPress={onSubmit}
+            accessibilityRole="button"
+            accessibilityLabel={submitLabel}
           >
-            <Text style={styles.submitButtonText}>{submitLabel}</Text>
+            <Text style={[styles.submitButtonText, { color: activeOnColor }]}>
+              {submitLabel}
+            </Text>
           </TouchableOpacity>
         </View>
+
+        {Platform.OS === "ios" && isInsideModal && showDatePicker ? (
+          <View style={styles.datePickerOverlayAbsolute}>
+            <View
+              style={[
+                styles.datePickerContainer,
+                { backgroundColor: colors.card },
+              ]}
+            >
+              <View
+                style={[
+                  styles.datePickerHeader,
+                  { borderBottomColor: colors.separator },
+                ]}
+              >
+                <TouchableOpacity
+                  onPress={() => onDateChange(formatDate(new Date()))}
+                >
+                  <Text
+                    style={[styles.datePickerToday, { color: colors.tint }]}
+                  >
+                    今日
+                  </Text>
+                </TouchableOpacity>
+                <TouchableOpacity onPress={() => setShowDatePicker(false)}>
+                  <Text style={[styles.datePickerDone, { color: colors.tint }]}>
+                    完了
+                  </Text>
+                </TouchableOpacity>
+              </View>
+              <DateTimePicker
+                value={new Date(date)}
+                mode="date"
+                display="spinner"
+                locale="ja-JP"
+                themeVariant={colors.mode}
+                onChange={(_, selected) => {
+                  if (selected) onDateChange(formatDate(selected));
+                }}
+              />
+            </View>
+          </View>
+        ) : null}
 
         <MoneyInputModal
           visible={showAmountModal}
@@ -597,6 +660,7 @@ export default function TransactionEditor({
           placeholder="¥0"
           colors={colors}
           allowOperators
+          useNativeModal={!isInsideModal}
           onChange={onAmountRawChange}
           onInvalidExpression={() =>
             Alert.alert("エラー", "計算式を確認してください")
@@ -611,7 +675,7 @@ export default function TransactionEditor({
           <View
             style={[
               styles.keyboardAccessory,
-              { backgroundColor: colors.card, borderTopColor: colors.border },
+              { backgroundColor: colors.card, borderTopColor: colors.separator },
             ]}
           >
             <TouchableOpacity onPress={Keyboard.dismiss}>
@@ -625,259 +689,313 @@ export default function TransactionEditor({
         </InputAccessoryView>
       ) : null}
 
-      <Modal visible={showCategoryModal} animationType="slide">
+      {/* カテゴリ・内訳選択（iOS pageSheet） */}
+      <Modal
+        visible={showCategoryModal}
+        animationType="slide"
+        presentationStyle="pageSheet"
+        onRequestClose={closeCategoryPicker}
+      >
         <View
           style={[
-            styles.fullModalContainer,
-            { backgroundColor: colors.background, paddingTop: insets.top },
+            styles.sheetContainer,
+            { backgroundColor: colors.background, paddingTop: sheetTopPadding },
           ]}
         >
           <View
             style={[
-              styles.fullModalHeader,
-              { borderBottomColor: colors.border },
+              styles.sheetHeader,
+              {
+                backgroundColor: colors.card,
+                borderBottomColor: colors.separator,
+              },
             ]}
           >
-            <Text style={[styles.fullModalTitle, { color: colors.text }]}>
+            {categoryModalStep === "breakdown" ? (
+              <TouchableOpacity
+                style={styles.sheetHeaderSide}
+                onPress={() => setCategoryModalStep("category")}
+                hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+              >
+                <IconSymbol
+                  name="chevron.left"
+                  size={18}
+                  color={colors.tint}
+                />
+                <Text style={[styles.sheetHeaderAction, { color: colors.tint }]}>
+                  戻る
+                </Text>
+              </TouchableOpacity>
+            ) : (
+              <View style={styles.sheetHeaderSide} />
+            )}
+            <Text style={[styles.sheetTitle, { color: colors.text }]}>
               {categoryModalStep === "breakdown"
-                ? "内訳を選択"
+                ? (modalBreakdownCategory?.name ?? "内訳を選択")
                 : "カテゴリを選択"}
             </Text>
             <TouchableOpacity
+              style={[styles.sheetHeaderSide, styles.sheetHeaderRight]}
               onPress={closeCategoryPicker}
-              hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
+              hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
             >
-              <Text style={[styles.fullModalClose, { color: colors.tint }]}>
+              <Text
+                style={[
+                  styles.sheetHeaderAction,
+                  styles.sheetHeaderBold,
+                  { color: colors.tint },
+                ]}
+              >
                 閉じる
               </Text>
             </TouchableOpacity>
           </View>
-          <ScrollView contentContainerStyle={styles.fullModalContent}>
+
+          <ScrollView contentContainerStyle={styles.sheetScrollContent}>
             {categoryModalStep === "category" ? (
-              categories.map((cat) => (
-                <TouchableOpacity
-                  key={cat.id}
-                  disabled={categorySelectionLoadingId !== null}
-                  style={[
-                    styles.fullCategoryRow,
-                    {
-                      borderColor: colors.border,
-                      backgroundColor: colors.card,
-                    },
-                    categoryId === cat.id && {
-                      borderColor: cat.color,
-                      borderWidth: 2,
-                    },
-                  ]}
-                  onPress={() => {
-                    void handleCategorySelect(cat);
-                  }}
-                >
-                  <View
-                    style={[
-                      styles.fullCategoryDot,
-                      { backgroundColor: cat.color },
-                    ]}
-                  />
-                  <Text
-                    style={[styles.fullCategoryName, { color: colors.text }]}
-                  >
-                    {cat.name}
-                  </Text>
-                  {categorySelectionLoadingId === cat.id ? (
-                    <Text
-                      style={[
-                        styles.fullCategorySelected,
-                        { color: colors.subText },
-                      ]}
-                    >
-                      確認中...
-                    </Text>
-                  ) : categoryId === cat.id ? (
-                    <Text
-                      style={[
-                        styles.fullCategorySelected,
-                        { color: cat.color },
-                      ]}
-                    >
-                      選択中
-                    </Text>
-                  ) : null}
-                </TouchableOpacity>
-              ))
+              <IosGroupedSection colors={colors}>
+                {categories.map((cat, idx) => {
+                  const isSelected = categoryId === cat.id;
+                  return (
+                    <IosListRow
+                      key={cat.id}
+                      colors={colors}
+                      disabled={categorySelectionLoadingId !== null}
+                      showDivider={idx > 0}
+                      leading={
+                        <CategoryBadge
+                          color={cat.color}
+                          icon={cat.icon}
+                          categoryName={cat.name}
+                          size={30}
+                        />
+                      }
+                      label={cat.name}
+                      trailing={
+                        categorySelectionLoadingId === cat.id ? (
+                          <Text
+                            style={[
+                              styles.sheetRowMeta,
+                              { color: colors.subText },
+                            ]}
+                          >
+                            確認中...
+                          </Text>
+                        ) : isSelected ? (
+                          <IconSymbol
+                            name="checkmark"
+                            size={18}
+                            color={cat.color}
+                          />
+                        ) : undefined
+                      }
+                      onPress={() => {
+                        void handleCategorySelect(cat);
+                      }}
+                    />
+                  );
+                })}
+              </IosGroupedSection>
             ) : (
-              <>
-                <TouchableOpacity
-                  style={[styles.modalBackRow, { borderColor: colors.border }]}
-                  onPress={() => setCategoryModalStep("category")}
-                >
-                  <Text style={[styles.modalBackText, { color: colors.tint }]}>
-                    カテゴリを選び直す
-                  </Text>
-                </TouchableOpacity>
-                <Text
-                  style={[
-                    styles.breakdownModalTitle,
-                    { color: colors.subText },
-                  ]}
-                >
-                  {modalBreakdownCategory?.name}
-                </Text>
-                {modalBreakdownChoices.map((item) => (
-                  <TouchableOpacity
-                    key={item.id}
-                    style={[
-                      styles.fullCategoryRow,
-                      {
-                        borderColor: colors.border,
-                        backgroundColor: colors.card,
-                      },
-                      breakdownId === item.id && {
-                        borderColor:
-                          modalBreakdownCategory?.color ?? colors.tint,
-                        borderWidth: 2,
-                      },
-                    ]}
-                    onPress={() => handleBreakdownSelect(item)}
-                  >
-                    <Text
-                      style={[styles.fullCategoryName, { color: colors.text }]}
-                    >
-                      {item.name}
-                    </Text>
-                    {breakdownId === item.id ? (
-                      <Text
-                        style={[
-                          styles.fullCategorySelected,
-                          {
-                            color: modalBreakdownCategory?.color ?? colors.tint,
-                          },
-                        ]}
-                      >
-                        選択中
-                      </Text>
-                    ) : null}
-                  </TouchableOpacity>
-                ))}
-              </>
+              <IosGroupedSection
+                colors={colors}
+                title={`${modalBreakdownCategory?.name ?? ""} の内訳`}
+              >
+                {modalBreakdownChoices.map((item, idx) => {
+                  const isSelected = breakdownId === item.id;
+                  return (
+                    <IosListRow
+                      key={item.id}
+                      colors={colors}
+                      showDivider={idx > 0}
+                      label={item.name}
+                      trailing={
+                        isSelected ? (
+                          <IconSymbol
+                            name="checkmark"
+                            size={18}
+                            color={modalBreakdownCategory?.color ?? colors.tint}
+                          />
+                        ) : undefined
+                      }
+                      onPress={() => handleBreakdownSelect(item)}
+                    />
+                  );
+                })}
+              </IosGroupedSection>
             )}
           </ScrollView>
         </View>
       </Modal>
 
-      <Modal visible={showAccountModal} animationType="slide">
+      {/* 口座選択（iOS pageSheet） */}
+      <Modal
+        visible={showAccountModal}
+        animationType="slide"
+        presentationStyle="pageSheet"
+        onRequestClose={() => setShowAccountModal(false)}
+      >
         <View
           style={[
-            styles.fullModalContainer,
-            { backgroundColor: colors.background, paddingTop: insets.top },
+            styles.sheetContainer,
+            { backgroundColor: colors.background, paddingTop: sheetTopPadding },
           ]}
         >
           <View
             style={[
-              styles.fullModalHeader,
-              { borderBottomColor: colors.border },
+              styles.sheetHeader,
+              {
+                backgroundColor: colors.card,
+                borderBottomColor: colors.separator,
+              },
             ]}
           >
-            <Text style={[styles.fullModalTitle, { color: colors.text }]}>
+            <View style={styles.sheetHeaderSide} />
+            <Text style={[styles.sheetTitle, { color: colors.text }]}>
               口座を選択
             </Text>
             <TouchableOpacity
+              style={[styles.sheetHeaderSide, styles.sheetHeaderRight]}
               onPress={() => setShowAccountModal(false)}
-              hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
+              hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
             >
-              <Text style={[styles.fullModalClose, { color: colors.tint }]}>
+              <Text
+                style={[
+                  styles.sheetHeaderAction,
+                  styles.sheetHeaderBold,
+                  { color: colors.tint },
+                ]}
+              >
                 閉じる
               </Text>
             </TouchableOpacity>
           </View>
-          <ScrollView contentContainerStyle={styles.fullModalContent}>
-            {accounts.map((account) => (
-              <TouchableOpacity
-                key={account.id}
-                style={[
-                  styles.fullCategoryRow,
-                  { borderColor: colors.border, backgroundColor: colors.card },
-                  accountId === account.id && {
-                    borderColor: colors.tint,
-                    borderWidth: 2,
-                  },
-                ]}
-                onPress={() => {
-                  onAccountChange(account.id);
-                  setShowAccountModal(false);
-                }}
-              >
-                <Text style={[styles.fullCategoryName, { color: colors.text }]}>
-                  {account.name}
-                </Text>
-                <Text
-                  style={[
-                    styles.fullCategorySelected,
-                    { color: colors.subText },
-                  ]}
-                >
-                  ¥{account.balance.toLocaleString("ja-JP")}
-                </Text>
-              </TouchableOpacity>
-            ))}
+          <ScrollView contentContainerStyle={styles.sheetScrollContent}>
+            <IosGroupedSection colors={colors}>
+              {accounts.map((account, idx) => {
+                const isSelected = accountId === account.id;
+                return (
+                  <IosListRow
+                    key={account.id}
+                    colors={colors}
+                    showDivider={idx > 0}
+                    icon="building.columns.fill"
+                    iconColor={colors.income}
+                    iconBg={colors.incomeSoft}
+                    label={account.name}
+                    value={`¥${account.balance.toLocaleString("ja-JP")}`}
+                    valueColor={colors.subText}
+                    trailing={
+                      isSelected ? (
+                        <IconSymbol
+                          name="checkmark"
+                          size={18}
+                          color={colors.tint}
+                        />
+                      ) : undefined
+                    }
+                    onPress={() => {
+                      onAccountChange(account.id);
+                      setShowAccountModal(false);
+                    }}
+                  />
+                );
+              })}
+            </IosGroupedSection>
           </ScrollView>
         </View>
       </Modal>
 
-      <Modal visible={showStoreModal} animationType="slide">
+      {/* お店選択（iOS pageSheet） */}
+      <Modal
+        visible={showStoreModal}
+        animationType="slide"
+        presentationStyle="pageSheet"
+        onRequestClose={() => setShowStoreModal(false)}
+      >
         <View
           style={[
-            styles.fullModalContainer,
-            { backgroundColor: colors.background, paddingTop: insets.top },
+            styles.sheetContainer,
+            { backgroundColor: colors.background, paddingTop: sheetTopPadding },
           ]}
         >
           <View
             style={[
-              styles.fullModalHeader,
-              { borderBottomColor: colors.border },
+              styles.sheetHeader,
+              {
+                backgroundColor: colors.card,
+                borderBottomColor: colors.separator,
+              },
             ]}
           >
-            <Text style={[styles.fullModalTitle, { color: colors.text }]}>
+            <View style={styles.sheetHeaderSide} />
+            <Text style={[styles.sheetTitle, { color: colors.text }]}>
               お店を選択
             </Text>
             <TouchableOpacity
+              style={[styles.sheetHeaderSide, styles.sheetHeaderRight]}
               onPress={() => setShowStoreModal(false)}
-              hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
+              hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
             >
-              <Text style={[styles.fullModalClose, { color: colors.tint }]}>
+              <Text
+                style={[
+                  styles.sheetHeaderAction,
+                  styles.sheetHeaderBold,
+                  { color: colors.tint },
+                ]}
+              >
                 閉じる
               </Text>
             </TouchableOpacity>
           </View>
           <View
             style={[
-              styles.storeSearchContainer,
+              styles.storeSearchWrap,
               {
-                borderBottomColor: colors.border,
+                borderBottomColor: colors.separator,
                 backgroundColor: colors.card,
               },
             ]}
           >
-            <TextInput
+            <View
               style={[
-                styles.storeSearchInput,
-                { color: colors.text, borderColor: colors.border },
+                styles.storeSearchField,
+                { backgroundColor: colors.surfaceSecondary },
               ]}
-              value={storeSearchQuery}
-              onChangeText={setStoreSearchQuery}
-              placeholder="お店名で検索"
-              placeholderTextColor={colors.subText}
-              autoFocus
-              returnKeyType="done"
-              blurOnSubmit={false}
-            />
+            >
+              <IconSymbol
+                name="magnifyingglass"
+                size={16}
+                color={colors.subText}
+              />
+              <TextInput
+                style={[styles.storeSearchInput, { color: colors.text }]}
+                value={storeSearchQuery}
+                onChangeText={setStoreSearchQuery}
+                placeholder="お店名で検索または新しく入力"
+                placeholderTextColor={colors.subText}
+                autoFocus
+                returnKeyType="done"
+                blurOnSubmit={false}
+              />
+              {storeSearchQuery ? (
+                <TouchableOpacity onPress={() => setStoreSearchQuery("")}>
+                  <IconSymbol
+                    name="xmark.circle.fill"
+                    size={16}
+                    color={colors.subText}
+                  />
+                </TouchableOpacity>
+              ) : null}
+            </View>
           </View>
           <ScrollView
-            contentContainerStyle={styles.fullModalContent}
+            contentContainerStyle={styles.sheetScrollContent}
             keyboardShouldPersistTaps="handled"
           >
-            {storeSearchQuery.trim() !== "" && !exactStoreMatchExists && (
+            {storeSearchQuery.trim() !== "" && !exactStoreMatchExists ? (
               <TouchableOpacity
+                activeOpacity={0.85}
                 style={[
                   styles.addStoreButton,
                   { backgroundColor: colors.tint },
@@ -888,47 +1006,53 @@ export default function TransactionEditor({
                   setShowStoreModal(false);
                 }}
               >
-                <Text style={styles.addStoreButtonText}>
+                <Text
+                  style={[
+                    styles.addStoreButtonText,
+                    { color: colors.onTint },
+                  ]}
+                >
                   「{storeSearchQuery.trim()}」を選択
                 </Text>
               </TouchableOpacity>
-            )}
-            {filteredStores.length === 0 && storeSearchQuery.trim() === "" && (
+            ) : null}
+            {filteredStores.length === 0 && storeSearchQuery.trim() === "" ? (
               <Text style={[styles.storeEmptyText, { color: colors.subText }]}>
                 候補のお店がありません
               </Text>
-            )}
-            {filteredStores.map((store) => (
-              <TouchableOpacity
-                key={store.id ?? store.name}
-                style={[
-                  styles.fullCategoryRow,
-                  { borderColor: colors.border, backgroundColor: colors.card },
-                  storeName.trim() === store.name.trim() && {
-                    borderColor: colors.tint,
-                    borderWidth: 2,
-                  },
-                ]}
-                onPress={() => {
-                  onStoreChange(store.name);
-                  setShowStoreModal(false);
-                }}
-              >
-                <Text style={[styles.fullCategoryName, { color: colors.text }]}>
-                  {store.name}
-                </Text>
-                {storeName.trim() === store.name.trim() ? (
-                  <Text
-                    style={[
-                      styles.fullCategorySelected,
-                      { color: colors.tint },
-                    ]}
-                  >
-                    選択中
-                  </Text>
-                ) : null}
-              </TouchableOpacity>
-            ))}
+            ) : null}
+            {filteredStores.length > 0 ? (
+              <IosGroupedSection colors={colors}>
+                {filteredStores.map((store, idx) => {
+                  const isSelected =
+                    storeName.trim() === store.name.trim();
+                  return (
+                    <IosListRow
+                      key={store.id ?? store.name}
+                      colors={colors}
+                      showDivider={idx > 0}
+                      icon="storefront"
+                      iconColor={colors.subText}
+                      iconBg={colors.surfaceSecondary}
+                      label={store.name}
+                      trailing={
+                        isSelected ? (
+                          <IconSymbol
+                            name="checkmark"
+                            size={18}
+                            color={colors.tint}
+                          />
+                        ) : undefined
+                      }
+                      onPress={() => {
+                        onStoreChange(store.name);
+                        setShowStoreModal(false);
+                      }}
+                    />
+                  );
+                })}
+              </IosGroupedSection>
+            ) : null}
           </ScrollView>
         </View>
       </Modal>
@@ -940,190 +1064,211 @@ const styles = StyleSheet.create({
   container: { flex: 1, position: "relative" },
   fixedTop: {
     paddingHorizontal: 16,
-    paddingTop: 16,
-    paddingBottom: 4,
+    paddingTop: 10,
+    paddingBottom: 10,
     borderBottomWidth: StyleSheet.hairlineWidth,
   },
   scrollArea: { flex: 1 },
   scrollContent: {
     paddingHorizontal: 16,
-    paddingTop: 12,
-    paddingBottom: 20,
+    paddingTop: 10,
+    paddingBottom: 12,
   },
-  fixedBottom: {
+  segmentWrap: {
+    marginBottom: 10,
+  },
+  amountHeroCard: {
+    borderRadius: 16,
+    borderWidth: StyleSheet.hairlineWidth,
     paddingHorizontal: 16,
     paddingTop: 10,
-    borderTopWidth: StyleSheet.hairlineWidth,
+    paddingBottom: 10,
+    marginBottom: 10,
   },
-  typeToggle: {
-    flexDirection: "row",
-    borderRadius: 12,
-    borderWidth: 1,
-    overflow: "hidden",
-    marginBottom: 12,
-  },
-  typeButton: {
-    flex: 1,
-    paddingVertical: 14,
-    alignItems: "center",
-  },
-  typeButtonText: {
-    fontSize: 16,
-    fontWeight: "600",
-    color: "#999",
-  },
-  typeButtonTextActive: { color: "#fff" },
-  card: {
-    borderRadius: 12,
-    borderWidth: 1,
-    padding: 16,
-    marginBottom: 12,
-  },
-  label: { fontSize: 12, marginBottom: 8 },
-  amountRow: { flexDirection: "row", alignItems: "center" },
-  yen: { fontSize: 28, fontWeight: "700", marginRight: 4 },
-  amountInputButton: { flex: 1, minHeight: 44, justifyContent: "center" },
-  amountInputText: {
-    fontSize: 38,
-    fontWeight: "700",
-    fontVariant: ["tabular-nums"],
-  },
-  dateText: { fontSize: 18, fontWeight: "500" },
-  selectorButton: {
-    minHeight: 48,
-    borderWidth: 1.5,
-    borderRadius: 10,
-    paddingHorizontal: 12,
-    paddingVertical: 12,
+  amountHeroHeader: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
+    marginBottom: 4,
   },
-  selectorValue: {
-    fontSize: 16,
-    fontWeight: "600",
-    flex: 1,
-    minWidth: 0,
+  amountTypePill: {
+    borderRadius: 999,
+    paddingHorizontal: 9,
+    paddingVertical: 2,
   },
-  selectorAction: {
-    marginLeft: 12,
-    fontSize: 14,
+  amountTypePillText: {
+    fontSize: 11,
     fontWeight: "700",
   },
+  amountEditHint: {
+    fontSize: 11,
+    fontWeight: "500",
+  },
+  amountRow: {
+    flexDirection: "row",
+    alignItems: "baseline",
+    minHeight: 42,
+  },
+  yen: {
+    fontSize: 24,
+    fontWeight: "700",
+    marginRight: 6,
+  },
+  amountInputText: {
+    flex: 1,
+    fontSize: 36,
+    fontWeight: "700",
+    fontVariant: ["tabular-nums"],
+    letterSpacing: -0.6,
+  },
+  memoCardOuter: {
+    borderRadius: 14,
+    overflow: "hidden",
+  },
+  detailsGroup: {
+    marginBottom: 4,
+  },
   storeClearButton: {
-    minWidth: 28,
-    minHeight: 28,
+    minWidth: 32,
+    minHeight: 32,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  memoRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    paddingHorizontal: 14,
+    paddingVertical: 6,
+    gap: 10,
+  },
+  memoIconBadge: {
+    width: 28,
+    height: 28,
+    borderRadius: 7,
     alignItems: "center",
     justifyContent: "center",
   },
   memoInput: {
-    borderWidth: 1,
-    borderRadius: 8,
-    paddingHorizontal: 12,
-    paddingVertical: 9,
-    fontSize: 17,
-    minHeight: 48,
+    flex: 1,
+    fontSize: 16,
+    lineHeight: 20,
+    minHeight: 32,
+    maxHeight: 68,
+    paddingVertical: 4,
   },
   memoDoneButton: {
-    marginTop: 8,
-    borderWidth: 1,
-    borderRadius: 8,
-    paddingVertical: 8,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    paddingVertical: 9,
     alignItems: "center",
   },
-  memoDoneButtonText: { fontSize: 13, fontWeight: "700" },
+  memoDoneButtonText: { fontSize: 14, fontWeight: "700" },
+  fixedBottom: {
+    paddingHorizontal: 16,
+    paddingTop: 8,
+  },
+  submitButton: {
+    borderRadius: 14,
+    minHeight: 48,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  submitButtonText: {
+    fontSize: 17,
+    fontWeight: "700",
+  },
   keyboardAccessory: {
-    paddingHorizontal: 14,
+    paddingHorizontal: 16,
     paddingVertical: 10,
     alignItems: "flex-end",
     borderTopWidth: StyleSheet.hairlineWidth,
   },
   keyboardAccessoryDone: { fontSize: 16, fontWeight: "600" },
-  submitButton: {
-    borderRadius: 12,
-    paddingVertical: 16,
-    alignItems: "center",
-  },
-  submitButtonText: { color: "#fff", fontSize: 17, fontWeight: "700" },
   datePickerOverlay: {
     flex: 1,
     justifyContent: "flex-end",
     backgroundColor: "rgba(0,0,0,0.4)",
   },
+  datePickerOverlayAbsolute: {
+    position: "absolute",
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
+    justifyContent: "flex-end",
+    backgroundColor: "rgba(0,0,0,0.4)",
+    zIndex: 25,
+    elevation: 25,
+  },
   datePickerContainer: {
-    borderTopLeftRadius: 16,
-    borderTopRightRadius: 16,
-    paddingBottom: 20,
+    borderTopLeftRadius: 24,
+    borderTopRightRadius: 24,
+    paddingBottom: 24,
   },
   datePickerHeader: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
-    padding: 16,
+    paddingHorizontal: 18,
+    paddingVertical: 14,
     borderBottomWidth: StyleSheet.hairlineWidth,
   },
-  datePickerToday: { fontSize: 15, fontWeight: "600" },
-  datePickerDone: { fontSize: 17, fontWeight: "600" },
-  fullModalContainer: { flex: 1 },
-  fullModalHeader: {
+  datePickerToday: { fontSize: 16, fontWeight: "600" },
+  datePickerDone: { fontSize: 16, fontWeight: "700" },
+  sheetContainer: { flex: 1 },
+  sheetHeader: {
+    minHeight: 54,
     paddingHorizontal: 16,
-    paddingVertical: 14,
     borderBottomWidth: StyleSheet.hairlineWidth,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
   },
-  fullModalTitle: { fontSize: 18, fontWeight: "700" },
-  fullModalClose: { fontSize: 15, fontWeight: "600" },
-  fullModalContent: { padding: 16, paddingBottom: 32, gap: 10 },
-  fullCategoryRow: {
-    borderWidth: 1,
-    borderRadius: 12,
-    paddingHorizontal: 14,
-    paddingVertical: 14,
+  sheetHeaderSide: {
+    minWidth: 68,
     flexDirection: "row",
     alignItems: "center",
+    gap: 2,
   },
-  fullCategoryDot: { width: 10, height: 10, borderRadius: 5, marginRight: 10 },
-  fullCategoryName: { flex: 1, fontSize: 16, fontWeight: "600" },
-  fullCategorySelected: {
+  sheetHeaderRight: {
+    justifyContent: "flex-end",
+  },
+  sheetTitle: { fontSize: 17, fontWeight: "700" },
+  sheetHeaderAction: { fontSize: 16, fontWeight: "500" },
+  sheetHeaderBold: { fontWeight: "700" },
+  sheetScrollContent: {
+    padding: 16,
+    paddingBottom: 36,
+  },
+  sheetRowMeta: {
     fontSize: 13,
-    fontWeight: "700",
-    fontVariant: ["tabular-nums"],
+    fontWeight: "600",
   },
-  modalBackRow: {
-    borderWidth: 1,
-    borderRadius: 12,
-    paddingHorizontal: 14,
-    paddingVertical: 12,
-    alignItems: "center",
-  },
-  modalBackText: { fontSize: 15, fontWeight: "700" },
-  breakdownModalSection: { marginTop: 14, gap: 10 },
-  breakdownModalTitle: { fontSize: 13, fontWeight: "700" },
-  breakdownModalEmpty: {
-    fontSize: 14,
-    textAlign: "center",
-    paddingVertical: 8,
-  },
-  storeSearchContainer: {
+  storeSearchWrap: {
     paddingHorizontal: 16,
     paddingVertical: 10,
     borderBottomWidth: StyleSheet.hairlineWidth,
   },
-  storeSearchInput: {
-    borderWidth: 1,
-    borderRadius: 8,
+  storeSearchField: {
+    flexDirection: "row",
+    alignItems: "center",
+    borderRadius: 12,
     paddingHorizontal: 12,
-    paddingVertical: 9,
-    fontSize: 15,
+    minHeight: 40,
+    gap: 8,
+  },
+  storeSearchInput: {
+    flex: 1,
+    fontSize: 16,
+    paddingVertical: 8,
   },
   addStoreButton: {
-    borderRadius: 10,
-    paddingVertical: 13,
+    borderRadius: 14,
+    minHeight: 48,
     paddingHorizontal: 16,
     alignItems: "center",
+    justifyContent: "center",
+    marginBottom: 14,
   },
-  addStoreButtonText: { color: "#fff", fontSize: 15, fontWeight: "600" },
-  storeEmptyText: { fontSize: 14, textAlign: "center", paddingVertical: 16 },
+  addStoreButtonText: { fontSize: 15, fontWeight: "700" },
+  storeEmptyText: { fontSize: 14, textAlign: "center", paddingVertical: 24 },
 });

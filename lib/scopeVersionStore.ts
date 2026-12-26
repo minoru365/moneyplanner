@@ -1,4 +1,4 @@
-import * as FileSystem from "expo-file-system/legacy";
+import { File, Paths } from "expo-file-system";
 
 import type { DataVersion } from "./readFreshness";
 
@@ -12,8 +12,12 @@ import type { DataVersion } from "./readFreshness";
  *
  * 保存するのはバージョン文字列のみ（取引データ本体は Firestore のキャッシュが保持）。
  */
-const FILE_PATH = `${FileSystem.documentDirectory}scopeVersions.json`;
+const SCOPE_VERSIONS_FILE = "scopeVersions.json";
 const WRITE_DEBOUNCE_MS = 1500;
+
+function scopeVersionFile(): File {
+  return new File(Paths.document, SCOPE_VERSIONS_FILE);
+}
 
 /**
  * 保存する内容。`docCount` はサーバー全件読み時点の**生のDoc件数**
@@ -50,7 +54,12 @@ export function loadScopeVersions(): Promise<void> {
   if (!loadPromise) {
     loadPromise = (async () => {
       try {
-        const text = await FileSystem.readAsStringAsync(FILE_PATH);
+        const file = scopeVersionFile();
+        if (!file.exists) {
+          versions = {};
+          return;
+        }
+        const text = await file.text();
         const parsed = JSON.parse(text);
         versions = {};
         if (parsed && typeof parsed === "object") {
@@ -107,10 +116,13 @@ function scheduleWrite(): void {
   if (writeTimer) clearTimeout(writeTimer);
   writeTimer = setTimeout(() => {
     writeTimer = null;
-    void FileSystem.writeAsStringAsync(
-      FILE_PATH,
-      JSON.stringify(versions),
-    ).catch(() => undefined);
+    void (async () => {
+      try {
+        await scopeVersionFile().write(JSON.stringify(versions));
+      } catch {
+        // 永続化失敗は次回起動時の再取得で回復できるため無視
+      }
+    })();
   }, WRITE_DEBOUNCE_MS);
 }
 

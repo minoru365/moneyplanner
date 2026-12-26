@@ -2,6 +2,7 @@ import {
     addDoc,
     collection,
     deleteDoc,
+    deleteField,
     doc,
     getDoc,
     getDocFromCache,
@@ -25,6 +26,8 @@ import {
 } from "@react-native-firebase/firestore";
 import { buildAccountBalanceReconciliation } from "./accountBalanceReconciliation";
 import { getHouseholdDeletionCollectionNames } from "./accountDeletion";
+import type { CategoryBudgetAction } from "./categorySavePlan";
+import { DEFAULT_CATEGORY_ICON_BY_NAME } from "@/constants/CategoryIcons";
 import { getCurrentUser } from "./auth";
 import {
   buildBreakdownDisplayOrderPatch,
@@ -60,6 +63,7 @@ import {
     buildBalanceAdjustmentsForUpdate,
 } from "./transactionBalance";
 import {
+    buildCategoryIconSnapshotForCreate,
     buildTransactionWriteMetadata,
     type TransactionWriteMetadataInput,
 } from "./transactionWriteMetadata";
@@ -100,6 +104,7 @@ export interface Category {
   name: string;
   type: TransactionType;
   color: string;
+  icon?: string | null;
   isDefault: boolean;
   displayOrder: number | null;
 }
@@ -133,6 +138,7 @@ export interface MonthlyBudget {
   categoryId: string;
   categoryName: string;
   categoryColor: string;
+  categoryIcon?: string | null;
   amount: number;
 }
 
@@ -147,6 +153,7 @@ export interface BudgetStatus {
   categoryId: string;
   categoryName: string;
   categoryColor: string;
+  categoryIcon?: string | null;
   budgetAmount: number;
   spentAmount: number;
   usageRate: number;
@@ -166,6 +173,7 @@ export interface Transaction {
   categoryId: string | null;
   categoryName: string;
   categoryColor: string;
+  categoryIcon?: string | null;
   breakdownId: string | null;
   breakdownName: string;
   storeId: string | null;
@@ -179,6 +187,7 @@ export interface MonthlyCategorySummary {
   categoryId: string;
   categoryName: string;
   categoryColor: string;
+  categoryIcon?: string | null;
   total: number;
 }
 
@@ -469,6 +478,7 @@ async function resolveTransactionSnapshot(
 ): Promise<{
   categoryName: string;
   categoryColor: string;
+  categoryIcon?: string | null;
   breakdownName: string;
 }> {
   const categoryPromise = getDoc(
@@ -482,10 +492,12 @@ async function resolveTransactionSnapshot(
     categoryPromise,
     breakdownPromise,
   ]);
+  const catData = categorySnap.data();
 
   return {
-    categoryName: categorySnap.data()?.name ?? "未分類",
-    categoryColor: categorySnap.data()?.color ?? "#666666",
+    categoryName: catData?.name ?? "未分類",
+    categoryColor: catData?.color ?? "#666666",
+    ...(typeof catData?.icon === "string" ? { categoryIcon: catData.icon } : {}),
     breakdownName: breakdownSnap?.data()?.name ?? "",
   };
 }
@@ -514,6 +526,7 @@ export function mapCategory(id: string, data: DocumentData): Category {
     name: data.name,
     type: data.type as TransactionType,
     color: data.color,
+    ...(typeof data.icon === "string" ? { icon: data.icon } : {}),
     isDefault: !!data.isDefault,
     displayOrder:
       typeof data.displayOrder === "number" ? data.displayOrder : null,
@@ -542,6 +555,9 @@ export function mapTransaction(id: string, data: DocumentData): Transaction {
     categoryId: data.categoryId ?? null,
     categoryName: data.categoryNameSnapshot || "未分類",
     categoryColor: data.categoryColorSnapshot || "#666666",
+    ...(typeof data.categoryIconSnapshot === "string"
+      ? { categoryIcon: data.categoryIconSnapshot }
+      : {}),
     breakdownId: data.breakdownId ?? null,
     breakdownName: data.breakdownNameSnapshot || "",
     storeId: data.storeId ?? null,
@@ -790,6 +806,7 @@ export async function initFirestore(householdId?: string): Promise<void> {
       name: cat.name,
       type: cat.type,
       color: cat.color,
+      icon: DEFAULT_CATEGORY_ICON_BY_NAME[cat.name] ?? "",
       isDefault: true,
       displayOrder,
       updatedAt: serverTimestamp(),
@@ -956,6 +973,7 @@ export async function resetCategoryAndBreakdownsToDefault(): Promise<void> {
       name: cat.name,
       type: cat.type,
       color: cat.color,
+      icon: DEFAULT_CATEGORY_ICON_BY_NAME[cat.name] ?? "",
       isDefault: true,
       displayOrder,
     });
@@ -964,6 +982,7 @@ export async function resetCategoryAndBreakdownsToDefault(): Promise<void> {
         name: cat.name,
         type: cat.type,
         color: cat.color,
+        icon: DEFAULT_CATEGORY_ICON_BY_NAME[cat.name] ?? "",
         isDefault: true,
         displayOrder,
         updatedAt: serverTimestamp(),
@@ -1074,6 +1093,7 @@ export async function addCategory(
   name: string,
   type: TransactionType,
   color: string,
+  icon?: string | null,
 ): Promise<string> {
   const hDoc = await householdDoc();
   const sameTypeSnap = await getDocs(
@@ -1087,6 +1107,7 @@ export async function addCategory(
     name,
     type,
     color,
+    ...(icon !== undefined ? { icon: icon ?? "" } : {}),
     isDefault: false,
     displayOrder,
     updatedAt: serverTimestamp(),
@@ -1172,13 +1193,82 @@ export async function updateCategory(
   id: string,
   name: string,
   color: string,
+  icon?: string | null,
 ): Promise<void> {
   const hDoc = await householdDoc();
   await updateDoc(doc(collection(hDoc, "categories"), id), {
     name,
     color,
+    ...(icon !== undefined ? { icon: icon ?? "" } : {}),
     updatedAt: serverTimestamp(),
   });
+}
+
+/**
+ * カテゴリ作成・更新と月次予算の変更を1つの writeBatch で原子的に書き込む。
+ * 新規作成時はクライアント側で採番済みの `presetId` を受け取れるため、
+ * タイムアウトや再試行時も孤児予算や重複カテゴリを生まない。
+ */
+export async function saveCategoryWithBudget(input: {
+  id?: string | null;
+  presetId?: string;
+  name: string;
+  type: TransactionType;
+  color: string;
+  icon?: string | null;
+  budgetAction: CategoryBudgetAction;
+}): Promise<string> {
+  const hDoc = await householdDoc();
+  const batch = writeBatch(getFirestore());
+  let categoryId: string;
+
+  if (input.id) {
+    categoryId = input.id;
+    batch.update(doc(collection(hDoc, "categories"), categoryId), {
+      name: input.name,
+      color: input.color,
+      ...(input.icon !== undefined ? { icon: input.icon ?? "" } : {}),
+      updatedAt: serverTimestamp(),
+    });
+  } else {
+    const sameTypeSnap = await getDocs(
+      query(collection(hDoc, "categories"), where("type", "==", input.type)),
+    );
+    const displayOrder = sameTypeSnap.docs.reduce((maxOrder, d) => {
+      const value = d.data().displayOrder;
+      return typeof value === "number" ? Math.max(maxOrder, value + 1) : maxOrder;
+    }, sameTypeSnap.size);
+    const catRef = input.presetId
+      ? doc(collection(hDoc, "categories"), input.presetId)
+      : doc(collection(hDoc, "categories"));
+    categoryId = catRef.id;
+    batch.set(catRef, {
+      name: input.name,
+      type: input.type,
+      color: input.color,
+      ...(input.icon !== undefined ? { icon: input.icon ?? "" } : {}),
+      isDefault: false,
+      displayOrder,
+      updatedAt: serverTimestamp(),
+    });
+  }
+
+  if (input.budgetAction.kind === "set") {
+    batch.set(
+      doc(collection(hDoc, "budgets"), categoryId),
+      {
+        categoryId,
+        amount: input.budgetAction.amount,
+        updatedAt: serverTimestamp(),
+      },
+      { merge: true },
+    );
+  } else if (input.budgetAction.kind === "delete") {
+    batch.delete(doc(collection(hDoc, "budgets"), categoryId));
+  }
+
+  await batch.commit();
+  return categoryId;
 }
 
 export async function getCategoryById(id: string): Promise<Category | null> {
@@ -1313,6 +1403,9 @@ export async function addTransaction(
           accountName,
           categoryName: snapshot.categoryName,
           categoryColor: snapshot.categoryColor,
+          ...(snapshot.categoryIcon !== undefined
+            ? { categoryIcon: snapshot.categoryIcon }
+            : {}),
           breakdownName: snapshot.breakdownName,
           storeName,
         }),
@@ -1332,6 +1425,7 @@ export async function addTransaction(
     accountNameSnapshot: metadata.accountName,
     categoryNameSnapshot: metadata.categoryName,
     categoryColorSnapshot: metadata.categoryColor,
+    ...buildCategoryIconSnapshotForCreate(metadata),
     breakdownNameSnapshot: metadata.breakdownName,
     storeNameSnapshot: metadata.storeName,
     memo,
@@ -1486,6 +1580,9 @@ export function watchExpenseSession(uid: string, householdId: string, live: () =
         const metadata = buildTransactionWriteMetadata({
           accountName: write.account, categoryName: write.category.name,
           categoryColor: selected.data()?.color,
+          ...(typeof selected.data()?.icon === "string"
+            ? { categoryIcon: selected.data()?.icon }
+            : {}),
           breakdownName: write.breakdown?.name ?? "",
           storeName,
         });
@@ -1495,6 +1592,7 @@ export function watchExpenseSession(uid: string, householdId: string, live: () =
           breakdownId: write.breakdown?.id ?? null, storeId: storeRef?.id ?? null, createdBy: uid,
           accountNameSnapshot: metadata.accountName, categoryNameSnapshot: metadata.categoryName,
           categoryColorSnapshot: metadata.categoryColor,
+          ...buildCategoryIconSnapshotForCreate(metadata),
           breakdownNameSnapshot: metadata.breakdownName, storeNameSnapshot: metadata.storeName,
           createdAt: serverTimestamp(), updatedAt: serverTimestamp(),
         });
@@ -1620,6 +1718,9 @@ export async function updateTransactionFromPrevious(
           accountName,
           categoryName: snapshot.categoryName,
           categoryColor: snapshot.categoryColor,
+          ...(snapshot.categoryIcon !== undefined
+            ? { categoryIcon: snapshot.categoryIcon }
+            : {}),
           breakdownName: snapshot.breakdownName,
           storeName,
         }),
@@ -1637,6 +1738,10 @@ export async function updateTransactionFromPrevious(
     accountNameSnapshot: metadata.accountName,
     categoryNameSnapshot: metadata.categoryName,
     categoryColorSnapshot: metadata.categoryColor,
+    categoryIconSnapshot:
+      metadata.categoryIcon !== undefined
+        ? (metadata.categoryIcon ?? "")
+        : deleteField(),
     breakdownNameSnapshot: metadata.breakdownName,
     storeNameSnapshot: metadata.storeName,
     memo,

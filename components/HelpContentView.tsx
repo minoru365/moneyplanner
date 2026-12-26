@@ -9,6 +9,10 @@ import {
 } from "react-native";
 
 import { IconSymbol } from "@/components/ui/IconSymbol";
+import {
+  IosGroupedSection,
+  IosListRow,
+} from "@/components/ui/IosPrimitives";
 import type { AppTheme } from "@/constants/Themes";
 import { getHelpSections, SUPPORT_URL } from "@/lib/helpContent";
 
@@ -53,50 +57,21 @@ export default function HelpContentView({
   };
 
   return (
-    <ScrollView
-      style={[styles.container, { backgroundColor: colors.background }]}
-      contentContainerStyle={[
-        styles.content,
-        { paddingBottom: bottomPadding + 24 },
-      ]}
-    >
-      <View style={styles.header}>
-        <Text style={[styles.title, { color: colors.text }]}>
-          使い方・ヘルプ
-        </Text>
-        <Text style={[styles.subtitle, { color: colors.subText }]}>
-          NANBO の基本操作や便利な使い方をまとめています
-        </Text>
-      </View>
-
-      {sections.map((section) => (
-        <View key={section.id} style={styles.section}>
-          <View style={styles.sectionHeader}>
-            <Text style={[styles.sectionTitle, { color: colors.text }]}>
-              {section.title}
-            </Text>
-            {section.badge ? (
-              <View
-                style={[
-                  styles.badge,
-                  {
-                    backgroundColor: colors.track,
-                    borderColor: colors.border,
-                  },
-                ]}
-              >
-                <Text style={[styles.badgeText, { color: colors.subText }]}>
-                  {section.badge}
-                </Text>
-              </View>
-            ) : null}
-          </View>
-
-          <View
-            style={[
-              styles.card,
-              { backgroundColor: colors.card, borderColor: colors.border },
-            ]}
+    <View style={[styles.container, { backgroundColor: colors.background }]}>
+      <ScrollView
+        style={styles.container}
+        contentContainerStyle={[
+          styles.content,
+          { paddingBottom: bottomPadding + 24 },
+        ]}
+        showsVerticalScrollIndicator={false}
+      >
+        {sections.map((section) => (
+          <IosGroupedSection
+            key={section.id}
+            colors={colors}
+            title={section.title}
+            badge={section.badge}
           >
             {section.items.map((item, index) => {
               const isOpen = !!expanded[item.id];
@@ -106,7 +81,7 @@ export default function HelpContentView({
                   style={[
                     index > 0 && {
                       borderTopWidth: StyleSheet.hairlineWidth,
-                      borderTopColor: colors.border,
+                      borderTopColor: colors.separator,
                     },
                   ]}
                 >
@@ -123,7 +98,7 @@ export default function HelpContentView({
                     </Text>
                     <IconSymbol
                       name={isOpen ? "chevron.up" : "chevron.down"}
-                      size={20}
+                      size={18}
                       color={colors.subText}
                     />
                   </TouchableOpacity>
@@ -132,7 +107,10 @@ export default function HelpContentView({
                       {item.body.map((paragraph, pIndex) => (
                         <Text
                           key={pIndex}
-                          style={[styles.answerText, { color: colors.subText }]}
+                          style={[
+                            styles.answerText,
+                            { color: colors.subText },
+                          ]}
                         >
                           {paragraph}
                         </Text>
@@ -142,8 +120,7 @@ export default function HelpContentView({
                           style={[
                             styles.tipBox,
                             {
-                              backgroundColor: colors.background,
-                              borderColor: colors.border,
+                              backgroundColor: colors.tintSoft,
                             },
                           ]}
                         >
@@ -164,39 +141,27 @@ export default function HelpContentView({
                 </View>
               );
             })}
-          </View>
-        </View>
-      ))}
+          </IosGroupedSection>
+        ))}
 
-      <View style={styles.section}>
-        <Text style={[styles.sectionTitle, { color: colors.text }]}>
-          お問い合わせ・サポート
-        </Text>
-        <View
-          style={[
-            styles.card,
-            styles.supportCard,
-            { backgroundColor: colors.card, borderColor: colors.border },
-          ]}
+        <IosGroupedSection
+          colors={colors}
+          title="お問い合わせ・サポート"
+          footer="不具合の報告や使い方の質問は、公開サポート窓口（GitHub Issues）から受け付けています。"
         >
-          <Text style={[styles.answerText, { color: colors.subText }]}>
-            不具合の報告や使い方の質問は、公開サポート窓口（GitHub Issues）から受け付けています。
-          </Text>
-          <TouchableOpacity
-            style={[styles.supportButton, { borderColor: colors.tint }]}
+          <IosListRow
+            colors={colors}
+            icon="info.circle"
+            iconColor={colors.tint}
+            iconBg={colors.tintSoft}
+            label="サポート窓口を開く"
+            showChevron
             onPress={handleOpenSupport}
-            activeOpacity={0.75}
-            accessibilityRole="link"
             accessibilityLabel="サポート窓口を開く"
-          >
-            <Text style={[styles.supportButtonText, { color: colors.tint }]}>
-              サポート窓口を開く
-            </Text>
-            <IconSymbol name="chevron.right" size={18} color={colors.tint} />
-          </TouchableOpacity>
-        </View>
-      </View>
-    </ScrollView>
+          />
+        </IosGroupedSection>
+      </ScrollView>
+    </View>
   );
 }
 
@@ -204,52 +169,11 @@ const styles = StyleSheet.create({
   container: { flex: 1 },
   content: {
     paddingHorizontal: 16,
-    paddingTop: 12,
-    gap: 20,
-  },
-  header: {
-    gap: 4,
-    paddingHorizontal: 2,
-  },
-  title: {
-    fontSize: 22,
-    fontWeight: "700",
-  },
-  subtitle: {
-    fontSize: 14,
-    lineHeight: 20,
-  },
-  section: {
-    gap: 8,
-  },
-  sectionHeader: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 8,
-    paddingHorizontal: 2,
-  },
-  sectionTitle: {
-    fontSize: 16,
-    fontWeight: "700",
-  },
-  badge: {
-    borderWidth: 1,
-    borderRadius: 999,
-    paddingHorizontal: 8,
-    paddingVertical: 2,
-  },
-  badgeText: {
-    fontSize: 11,
-    fontWeight: "600",
-  },
-  card: {
-    borderWidth: 1,
-    borderRadius: 12,
-    overflow: "hidden",
+    paddingTop: 10,
   },
   rowButton: {
     minHeight: 50,
-    paddingHorizontal: 14,
+    paddingHorizontal: 16,
     paddingVertical: 12,
     flexDirection: "row",
     alignItems: "center",
@@ -263,7 +187,7 @@ const styles = StyleSheet.create({
     lineHeight: 21,
   },
   answerBox: {
-    paddingHorizontal: 14,
+    paddingHorizontal: 16,
     paddingBottom: 14,
     gap: 8,
   },
@@ -275,8 +199,7 @@ const styles = StyleSheet.create({
     marginTop: 2,
     paddingHorizontal: 12,
     paddingVertical: 10,
-    borderRadius: 8,
-    borderWidth: 1,
+    borderRadius: 10,
     gap: 3,
   },
   tipLabel: {
@@ -286,22 +209,5 @@ const styles = StyleSheet.create({
   tipText: {
     fontSize: 13,
     lineHeight: 19,
-  },
-  supportCard: {
-    padding: 14,
-    gap: 12,
-  },
-  supportButton: {
-    minHeight: 46,
-    borderWidth: 1,
-    borderRadius: 10,
-    paddingHorizontal: 14,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-  },
-  supportButtonText: {
-    fontSize: 15,
-    fontWeight: "600",
   },
 });

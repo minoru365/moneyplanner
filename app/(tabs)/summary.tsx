@@ -1,4 +1,3 @@
-import { query, where } from "@react-native-firebase/firestore";
 import { router, useFocusEffect, type Href } from "expo-router";
 import React, { useCallback, useMemo, useState } from "react";
 import {
@@ -12,6 +11,14 @@ import {
 
 import MonthPickerModal from "@/components/MonthPickerModal";
 import ProgressOverlay from "@/components/ProgressOverlay";
+import { IconSymbol } from "@/components/ui/IconSymbol";
+import {
+  CategoryBadge,
+  getCardShadow,
+  IosGroupedSection,
+  IosSegmentedControl,
+} from "@/components/ui/IosPrimitives";
+import { useBottomTabOverflow } from "@/components/ui/TabBarBackground";
 import { useAppTheme } from "@/hooks/useAppTheme";
 import { useCachedTransactions } from "@/hooks/useCachedTransactions";
 import { useCollection, useHouseholdId } from "@/hooks/useFirestore";
@@ -33,12 +40,23 @@ import {
   buildMonthCategorySummaryFromTransactions,
   buildYearMonthlyTotalsFromTransactions,
 } from "@/lib/summaryAggregation";
+import {
+  computeBarPercent,
+  computeSummaryCardBarPercents,
+  computeYearlyRowBarScales,
+} from "@/lib/summaryBarRatio";
 import { SUMMARY_PERIOD_NAV_LAYOUT } from "@/lib/summaryPeriodNav";
 
 type ViewMode = "monthly" | "yearly";
 
 function fmt(n: number): string {
   return n.toLocaleString("ja-JP");
+}
+
+function formatSharePercent(amount: number, total: number): string {
+  if (total <= 0 || amount <= 0) return "0%";
+  const pct = (amount / total) * 100;
+  return pct < 1 ? "<1%" : `${Math.round(pct)}%`;
 }
 
 const MONTH_LABELS = [
@@ -59,6 +77,7 @@ const MONTH_LABELS = [
 export default function SummaryScreen() {
   const { colors } = useAppTheme();
   const { width } = useWindowDimensions();
+  const bottomTabOverflow = useBottomTabOverflow();
   const householdId = useHouseholdId();
 
   const now = new Date();
@@ -84,14 +103,8 @@ export default function SummaryScreen() {
     mapBudgetDefinition,
   );
   const categorySubscription = useCollection<Category>(
-    buildFirestoreQueryKey(householdId, "categories", "expense"),
-    () =>
-      householdId
-        ? query(
-            householdCollection(householdId, "categories"),
-            where("type", "==", "expense"),
-          )
-        : null,
+    buildFirestoreQueryKey(householdId, "categories", "all"),
+    () => (householdId ? householdCollection(householdId, "categories") : null),
     mapCategory,
   );
 
@@ -103,8 +116,13 @@ export default function SummaryScreen() {
 
   const categorySummary: MonthlyCategorySummary[] = useMemo(
     () =>
-      buildMonthCategorySummaryFromTransactions(transactionData, year, month),
-    [month, transactionData, year],
+      buildMonthCategorySummaryFromTransactions(
+        transactionData,
+        year,
+        month,
+        categorySubscription.data,
+      ),
+    [categorySubscription.data, month, transactionData, year],
   );
   const budgetStatuses: BudgetStatus[] = useMemo(
     () =>
@@ -134,23 +152,13 @@ export default function SummaryScreen() {
     () => buildYearMonthlyTotalsFromTransactions(transactionData, year),
     [transactionData, year],
   );
-  // 起動直後は householdId が未解決（null）で、購読フックは queryKey が null の間
-  // loading を false にするため、そのままだと「データ0件かつ非ローディング」と
-  // 判定されて空メッセージが出てしまう。解決前も読み込み中として扱う（Issue #9 と同種）。
+
   const loading =
     householdId === null ||
     transactionLoading ||
     budgetSubscription.loading ||
     categorySubscription.loading;
-  // 空メッセージは loading だけでは守れない。useCachedTransactions の loading は
-  // サーバー読みの間しか true にならず、その手前の版チェック・キャッシュ読みの間は
-  // 「0件かつ非ローディング」になるため（Issue #9）。読み込みが一巡するまで出さない。
-  // loading をそのまま流用すると ProgressOverlay が年切替のたびに点滅するので分けている。
   const canShowEmptyMessage = !loading && transactionHasSettled;
-  // 集計は「この期間の記録が全件そろっている」と分かっているときだけ描画する。
-  // Firestoreのキャッシュには過去に取得したぶんしか無く、履歴タブのページングで
-  // 入った一部だけが該当年に含まれている、という状態が起こりうる。そこから合計を
-  // 出すと確定値の顔をした誤った金額になる。一覧と違い、集計は欠けても見て分からない。
   const canShowAggregates = transactionIsComplete;
 
   const prevPeriod = () => {
@@ -191,24 +199,31 @@ export default function SummaryScreen() {
     } as Href);
   };
 
+  const isDark = colors.mode === "dark";
   const incomeColor = colors.income;
   const expenseColor = colors.expense;
+  const incomeBarBg = incomeColor + (isDark ? "36" : "24");
+  const expenseBarBg = expenseColor + (isDark ? "36" : "24");
+  const categoryBarAlpha = isDark ? "2E" : "1C";
 
-  function renderAmount(
+  function renderAmountText(
     amount: number | null,
     kind: "income" | "expense" | "balance",
     variant: "summary" | "month" | "total" = "summary",
   ) {
     const positiveBalance = kind === "balance" && amount !== null && amount >= 0;
-    const value = amount === null ? "-" : `${positiveBalance ? "+" : ""}¥${fmt(amount)}`;
-    const color = amount === null
-      ? colors.subText
-      : kind === "income" || positiveBalance ? incomeColor : expenseColor;
+    const value =
+      amount === null ? "-" : `${positiveBalance ? "+" : ""}¥${fmt(amount)}`;
+    const color =
+      amount === null
+        ? colors.subText
+        : kind === "income" || positiveBalance
+          ? incomeColor
+          : expenseColor;
     const summary = variant === "summary";
-    const base = summary ? styles.summaryValue : styles.yearCell;
-    // カードの余白を除き、サマリーは3等分、年表は月と金額を1:2:2:2で配置。
-    const columnWidth = summary ? (width - 48) / 3 : ((width - 50) * 2) / 7;
-    const fontSize = Math.min(base.fontSize, columnWidth / (value.length * 0.62));
+    const base = summary ? styles.summaryValue : styles.yearCellText;
+    const columnWidth = summary ? (width - 76) / 3 : ((width - 76) * 2) / 7;
+    const fontSize = Math.min(base.fontSize, columnWidth / (value.length * 0.64));
     return (
       <Text
         numberOfLines={1}
@@ -224,10 +239,107 @@ export default function SummaryScreen() {
       </Text>
     );
   }
-  const warningColor = colors.warning;
-  const exceededColor = colors.exceeded;
-  const safeColor = colors.safe;
-  const statusTintAlpha = colors.mode === "dark" ? "29" : "1A";
+
+  function renderSummaryCard(
+    incomeLabel: string,
+    expenseLabel: string,
+    incomeVal: number,
+    expenseVal: number,
+    balanceVal: number,
+  ) {
+    const bars = computeSummaryCardBarPercents(
+      incomeVal,
+      expenseVal,
+      balanceVal,
+    );
+    const balanceBarBg = balanceVal >= 0 ? incomeBarBg : expenseBarBg;
+    return (
+      <View
+        style={[
+          styles.summaryCard,
+          { backgroundColor: colors.card, borderColor: colors.border },
+          getCardShadow(colors),
+        ]}
+      >
+        <View style={styles.summaryRow}>
+          <View style={styles.summaryItem}>
+            <Text style={[styles.summaryLabel, { color: colors.subText }]}>
+              {incomeLabel}
+            </Text>
+            <View
+              style={[
+                styles.summaryBarBox,
+                { backgroundColor: colors.surfaceSecondary },
+              ]}
+            >
+              {bars.income > 0 ? (
+                <View
+                  style={[
+                    styles.barFillLeft,
+                    {
+                      width: `${bars.income}%`,
+                      backgroundColor: incomeBarBg,
+                    },
+                  ]}
+                />
+              ) : null}
+              {renderAmountText(incomeVal, "income")}
+            </View>
+          </View>
+
+          <View style={styles.summaryItem}>
+            <Text style={[styles.summaryLabel, { color: colors.subText }]}>
+              {expenseLabel}
+            </Text>
+            <View
+              style={[
+                styles.summaryBarBox,
+                { backgroundColor: colors.surfaceSecondary },
+              ]}
+            >
+              {bars.expense > 0 ? (
+                <View
+                  style={[
+                    styles.barFillLeft,
+                    {
+                      width: `${bars.expense}%`,
+                      backgroundColor: expenseBarBg,
+                    },
+                  ]}
+                />
+              ) : null}
+              {renderAmountText(expenseVal, "expense")}
+            </View>
+          </View>
+
+          <View style={styles.summaryItem}>
+            <Text style={[styles.summaryLabel, { color: colors.subText }]}>
+              収支
+            </Text>
+            <View
+              style={[
+                styles.summaryBarBox,
+                { backgroundColor: colors.surfaceSecondary },
+              ]}
+            >
+              {bars.balance > 0 ? (
+                <View
+                  style={[
+                    styles.barFillLeft,
+                    {
+                      width: `${bars.balance}%`,
+                      backgroundColor: balanceBarBg,
+                    },
+                  ]}
+                />
+              ) : null}
+              {renderAmountText(balanceVal, "balance")}
+            </View>
+          </View>
+        </View>
+      </View>
+    );
+  }
 
   const incomeItems = categorySummary.filter((s) => s.type === "income");
   const expenseItems = categorySummary.filter((s) => s.type === "expense");
@@ -238,110 +350,215 @@ export default function SummaryScreen() {
   const yearTotalIncome = yearlyData.reduce((s, m) => s + m.income, 0);
   const yearTotalExpense = yearlyData.reduce((s, m) => s + m.expense, 0);
   const yearBalance = yearTotalIncome - yearTotalExpense;
+  const yearlyBarScales = useMemo(
+    () => computeYearlyRowBarScales(yearlyData),
+    [yearlyData],
+  );
 
   const getStatusMeta = (status: BudgetStatus) => {
     if (status.level === "exceeded") {
       return {
         label: "超過",
-        color: exceededColor,
-        tint: exceededColor + statusTintAlpha,
+        color: colors.exceeded,
+        tint: colors.exceededSoft,
       };
     }
     if (status.level === "warning") {
       return {
         label: "注意",
-        color: warningColor,
-        tint: warningColor + statusTintAlpha,
+        color: colors.warning,
+        tint: colors.warningSoft,
       };
     }
     return {
       label: "安全",
-      color: safeColor,
-      tint: safeColor + statusTintAlpha,
+      color: colors.safe,
+      tint: colors.safeSoft,
     };
+  };
+
+  const renderCategoryBreakdownSection = (
+    title: string,
+    items: MonthlyCategorySummary[],
+    total: number,
+    sectionType: "income" | "expense",
+    accentColor: string,
+  ) => (
+    <IosGroupedSection colors={colors} title={title}>
+      {items.map((item, idx) => {
+        const pct = computeBarPercent(item.total, total);
+        return (
+          <TouchableOpacity
+            key={`${item.categoryId}-${item.categoryName}-${item.categoryColor}`}
+            style={[
+              styles.categoryRow,
+              idx > 0 && {
+                borderTopWidth: StyleSheet.hairlineWidth,
+                borderTopColor: colors.separator,
+              },
+            ]}
+            activeOpacity={0.72}
+            onPress={() => openHistoryDrilldown(item)}
+          >
+            {/* 数値・行の背景に敷くカテゴリ構成比バーグラフ */}
+            {pct > 0 ? (
+              <View
+                pointerEvents="none"
+                style={[
+                  styles.categoryBgBar,
+                  {
+                    width: `${pct}%`,
+                    backgroundColor: item.categoryColor + categoryBarAlpha,
+                  },
+                ]}
+              />
+            ) : null}
+
+            <View style={styles.categoryForegroundRow}>
+              <View style={styles.categoryNameCol}>
+                <CategoryBadge
+                  color={item.categoryColor}
+                  icon={item.categoryIcon}
+                  categoryName={item.categoryName}
+                  size={28}
+                />
+                <Text
+                  style={[styles.categoryName, { color: colors.text }]}
+                  numberOfLines={1}
+                >
+                  {item.categoryName}
+                </Text>
+                <Text style={[styles.shareText, { color: colors.subText }]}>
+                  {formatSharePercent(item.total, total)}
+                </Text>
+              </View>
+              <View style={styles.categoryAmountWrap}>
+                <Text style={[styles.categoryAmount, { color: accentColor }]}>
+                  ¥{fmt(item.total)}
+                </Text>
+                <IconSymbol
+                  name="chevron.right"
+                  size={15}
+                  color={colors.subText}
+                />
+              </View>
+            </View>
+          </TouchableOpacity>
+        );
+      })}
+      <TouchableOpacity
+        style={[
+          styles.totalRow,
+          {
+            borderTopColor: colors.separator,
+            backgroundColor: colors.surfaceSecondary,
+          },
+        ]}
+        activeOpacity={0.7}
+        onPress={() =>
+          openHistoryDrilldown({
+            type: sectionType,
+            categoryName: "",
+          })
+        }
+      >
+        <Text style={[styles.totalLabel, { color: colors.subText }]}>合計</Text>
+        <View style={styles.categoryAmountWrap}>
+          <Text style={[styles.totalAmount, { color: accentColor }]}>
+            ¥{fmt(total)}
+          </Text>
+          <IconSymbol name="chevron.right" size={15} color={colors.subText} />
+        </View>
+      </TouchableOpacity>
+    </IosGroupedSection>
+  );
+
+  const renderYearlyBarCell = (
+    amount: number | null,
+    kind: "income" | "expense" | "balance",
+    percent: number,
+    variant: "month" | "total" = "month",
+  ) => {
+    const barColor =
+      kind === "income"
+        ? incomeBarBg
+        : kind === "expense"
+          ? expenseBarBg
+          : (amount ?? 0) >= 0
+            ? incomeBarBg
+            : expenseBarBg;
+    return (
+      <View
+        style={[
+          styles.yearCellBox,
+          amount !== null && { backgroundColor: colors.surfaceSecondary },
+        ]}
+      >
+        {amount !== null && percent > 0 ? (
+          <View
+            pointerEvents="none"
+            style={[
+              styles.yearCellBar,
+              { width: `${percent}%`, backgroundColor: barColor },
+            ]}
+          />
+        ) : null}
+        {renderAmountText(amount, kind, variant)}
+      </View>
+    );
   };
 
   return (
     <View style={[styles.container, { backgroundColor: colors.background }]}>
-      {/* セグメント */}
-      <View
-        style={[
-          styles.segmentContainer,
-          { backgroundColor: colors.card, borderColor: colors.border },
-        ]}
-      >
-        <TouchableOpacity
-          style={[
-            styles.segmentButton,
-            viewMode === "monthly" && { backgroundColor: colors.tint },
+      <View style={styles.topControls}>
+        <IosSegmentedControl
+          colors={colors}
+          value={viewMode}
+          onChange={setViewMode}
+          options={[
+            { value: "monthly", label: "月次" },
+            { value: "yearly", label: "年次" },
           ]}
-          onPress={() => setViewMode("monthly")}
-        >
-          <Text
-            style={[
-              styles.segmentText,
-              viewMode === "monthly" && { color: "#fff" },
-            ]}
-          >
-            月次
-          </Text>
-        </TouchableOpacity>
-        <TouchableOpacity
-          style={[
-            styles.segmentButton,
-            viewMode === "yearly" && { backgroundColor: colors.tint },
-          ]}
-          onPress={() => setViewMode("yearly")}
-        >
-          <Text
-            style={[
-              styles.segmentText,
-              viewMode === "yearly" && { color: "#fff" },
-            ]}
-          >
-            年次
-          </Text>
-        </TouchableOpacity>
-      </View>
+        />
 
-      {/* 期間ナビゲーション */}
-      <View
-        style={[
-          styles.monthNav,
-          { backgroundColor: colors.card, borderColor: colors.border },
-        ]}
-      >
-        <TouchableOpacity
-          onPress={prevPeriod}
-          style={styles.navButton}
-          accessibilityRole="button"
-          accessibilityLabel="前の期間"
+        {/* 期間ナビゲーション */}
+        <View
+          style={[
+            styles.monthNav,
+            { backgroundColor: colors.card, borderColor: colors.border },
+            getCardShadow(colors),
+          ]}
         >
-          <Text style={[styles.navArrow, { color: colors.tint }]}>‹</Text>
-        </TouchableOpacity>
-        <View style={styles.monthTitleSlot} pointerEvents="box-none">
           <TouchableOpacity
-            style={styles.monthTitleButton}
-            onPress={() => setShowPeriodPicker((visible) => !visible)}
+            onPress={prevPeriod}
+            style={styles.navButton}
             accessibilityRole="button"
-            accessibilityLabel="集計期間を選択"
+            accessibilityLabel="前の期間"
           >
-            <Text style={[styles.monthTitle, { color: colors.text }]}>
-              {formatYearMonthLabel(year, month, viewMode)}
-            </Text>
-            <Text style={[styles.monthJumpHint, { color: colors.subText }]}>
-              変更
-            </Text>
+            <IconSymbol name="chevron.left" size={18} color={colors.tint} />
+          </TouchableOpacity>
+          <View style={styles.monthTitleSlot} pointerEvents="box-none">
+            <TouchableOpacity
+              style={styles.monthTitleButton}
+              onPress={() => setShowPeriodPicker((visible) => !visible)}
+              accessibilityRole="button"
+              accessibilityLabel="集計期間を選択"
+            >
+              <Text style={[styles.monthTitle, { color: colors.text }]}>
+                {formatYearMonthLabel(year, month, viewMode)}
+              </Text>
+              <IconSymbol name="chevron.down" size={15} color={colors.tint} />
+            </TouchableOpacity>
+          </View>
+          <TouchableOpacity
+            onPress={nextPeriod}
+            style={styles.navButton}
+            accessibilityRole="button"
+            accessibilityLabel="次の期間"
+          >
+            <IconSymbol name="chevron.right" size={18} color={colors.tint} />
           </TouchableOpacity>
         </View>
-        <TouchableOpacity
-          onPress={nextPeriod}
-          style={styles.navButton}
-          accessibilityRole="button"
-          accessibilityLabel="次の期間"
-        >
-          <Text style={[styles.navArrow, { color: colors.tint }]}>›</Text>
-        </TouchableOpacity>
       </View>
 
       {showPeriodPicker ? (
@@ -359,9 +576,14 @@ export default function SummaryScreen() {
         />
       ) : null}
 
-      <ScrollView contentContainerStyle={styles.scrollContent}>
+      <ScrollView
+        contentContainerStyle={[
+          styles.scrollContent,
+          { paddingBottom: bottomTabOverflow + 24 },
+        ]}
+        showsVerticalScrollIndicator={false}
+      >
         {!canShowAggregates ? (
-          // 読み込み中はオーバーレイが出ているので、確定してから案内する。
           canShowEmptyMessage ? (
             <View style={styles.unavailableBlock}>
               <Text style={[styles.emptyText, { color: colors.subText }]}>
@@ -377,54 +599,18 @@ export default function SummaryScreen() {
           ) : null
         ) : viewMode === "monthly" ? (
           <>
-            {/* サマリーカード */}
-            <View
-              style={[
-                styles.summaryCard,
-                { backgroundColor: colors.card, borderColor: colors.border },
-              ]}
-            >
-              <View style={styles.summaryRow}>
-                <View style={styles.summaryItem}>
-                  <Text
-                    style={[styles.summaryLabel, { color: colors.subText }]}
-                  >
-                    収入
-                  </Text>
-                  {renderAmount(totalIncome, "income")}
-                </View>
-                <View style={[styles.summaryDivider, { backgroundColor: colors.border }]} />
-                <View style={styles.summaryItem}>
-                  <Text
-                    style={[styles.summaryLabel, { color: colors.subText }]}
-                  >
-                    支出
-                  </Text>
-                  {renderAmount(totalExpense, "expense")}
-                </View>
-                <View style={[styles.summaryDivider, { backgroundColor: colors.border }]} />
-                <View style={styles.summaryItem}>
-                  <Text
-                    style={[styles.summaryLabel, { color: colors.subText }]}
-                  >
-                    収支
-                  </Text>
-                  {renderAmount(balance, "balance")}
-                </View>
-              </View>
-            </View>
+            {renderSummaryCard(
+              "収入",
+              "支出",
+              totalIncome,
+              totalExpense,
+              balance,
+            )}
 
-            {budgetStatuses.length > 0 && (
-              <View
-                style={[
-                  styles.tableCard,
-                  { backgroundColor: colors.card, borderColor: colors.border },
-                ]}
-              >
-                <Text style={[styles.tableTitle, { color: expenseColor }]}>
-                  予算進捗（支出）
-                </Text>
-                {budgetStatuses.map((item) => {
+            {/* 予算進捗 */}
+            {budgetStatuses.length > 0 ? (
+              <IosGroupedSection colors={colors} title="予算進捗（支出）">
+                {budgetStatuses.map((item, idx) => {
                   const meta = getStatusMeta(item);
                   const progressWidth =
                     `${Math.min(item.usageRate * 100, 100)}%` as `${number}%`;
@@ -435,12 +621,12 @@ export default function SummaryScreen() {
                       key={`budget-${item.categoryId}`}
                       style={[
                         styles.budgetRow,
-                        {
-                          borderTopColor: colors.border,
-                          backgroundColor: meta.tint,
+                        idx > 0 && {
+                          borderTopWidth: StyleSheet.hairlineWidth,
+                          borderTopColor: colors.separator,
                         },
                       ]}
-                      activeOpacity={0.75}
+                      activeOpacity={0.7}
                       onPress={() =>
                         openHistoryDrilldown({
                           type: "expense",
@@ -450,17 +636,18 @@ export default function SummaryScreen() {
                     >
                       <View style={styles.budgetHeaderRow}>
                         <View style={styles.budgetNameWrap}>
-                          <View
-                            style={[
-                              styles.categoryDot,
-                              { backgroundColor: item.categoryColor },
-                            ]}
+                          <CategoryBadge
+                            color={item.categoryColor}
+                            icon={item.categoryIcon}
+                            categoryName={item.categoryName}
+                            size={28}
                           />
                           <Text
                             style={[
-                              styles.categoryName,
+                              styles.budgetCategoryName,
                               { color: colors.text },
                             ]}
+                            numberOfLines={1}
                           >
                             {item.categoryName}
                           </Text>
@@ -468,10 +655,7 @@ export default function SummaryScreen() {
                         <View
                           style={[
                             styles.statusBadge,
-                            {
-                              borderColor: meta.color,
-                              backgroundColor: "transparent",
-                            },
+                            { backgroundColor: meta.tint },
                           ]}
                         >
                           <Text
@@ -480,7 +664,7 @@ export default function SummaryScreen() {
                               { color: meta.color },
                             ]}
                           >
-                            {meta.label}
+                            {meta.label} {percent}%
                           </Text>
                         </View>
                       </View>
@@ -502,222 +686,83 @@ export default function SummaryScreen() {
                         />
                       </View>
 
-                      <Text
-                        style={[
-                          styles.budgetDetailText,
-                          { color: colors.subText },
-                        ]}
-                      >
-                        使用率 {percent}% / 予算 ¥{fmt(item.budgetAmount)} /
-                        支出 ¥{fmt(item.spentAmount)}
-                      </Text>
-                      <Text
-                        style={[styles.budgetDetailText, { color: meta.color }]}
-                      >
-                        {delta >= 0
-                          ? `残り ¥${fmt(delta)}`
-                          : `超過 ¥${fmt(Math.abs(delta))}`}
-                      </Text>
+                      <View style={styles.budgetFooterRow}>
+                        <Text
+                          style={[
+                            styles.budgetMetaText,
+                            { color: colors.subText },
+                          ]}
+                        >
+                          支出 ¥{fmt(item.spentAmount)} / 予算 ¥
+                          {fmt(item.budgetAmount)}
+                        </Text>
+                        <Text
+                          style={[styles.budgetDeltaText, { color: meta.color }]}
+                        >
+                          {delta >= 0
+                            ? `残り ¥${fmt(delta)}`
+                            : `超過 ¥${fmt(Math.abs(delta))}`}
+                        </Text>
+                      </View>
                     </TouchableOpacity>
                   );
                 })}
-              </View>
-            )}
+              </IosGroupedSection>
+            ) : null}
 
             {/* 収入カテゴリ */}
-            {incomeItems.length > 0 && (
-              <View
-                style={[
-                  styles.tableCard,
-                  { backgroundColor: colors.card, borderColor: colors.border },
-                ]}
-              >
-                <Text style={[styles.tableTitle, { color: incomeColor }]}>
-                  収入
-                </Text>
-                {incomeItems.map((item) => (
-                  <TouchableOpacity
-                    key={`${item.categoryId}-${item.categoryName}-${item.categoryColor}`}
-                    style={[styles.tableRow, { borderTopColor: colors.border }]}
-                    activeOpacity={0.75}
-                    onPress={() => openHistoryDrilldown(item)}
-                  >
-                    <View
-                      style={[
-                        styles.categoryDot,
-                        { backgroundColor: item.categoryColor },
-                      ]}
-                    />
-                    <Text style={[styles.categoryName, { color: colors.text }]}>
-                      {item.categoryName}
-                    </Text>
-                    <Text
-                      style={[styles.categoryAmount, { color: incomeColor }]}
-                    >
-                      ¥{fmt(item.total)}
-                    </Text>
-                    <Text
-                      style={[styles.rowChevron, { color: colors.subText }]}
-                    >
-                      ›
-                    </Text>
-                  </TouchableOpacity>
-                ))}
-                <TouchableOpacity
-                  style={[
-                    styles.tableRow,
-                    styles.totalRow,
-                    { borderTopColor: colors.border },
-                  ]}
-                  activeOpacity={0.75}
-                  onPress={() =>
-                    openHistoryDrilldown({
-                      type: "income",
-                      categoryName: "",
-                    })
-                  }
-                >
-                  <Text style={[styles.totalLabel, { color: colors.subText }]}>
-                    合計
-                  </Text>
-                  <Text style={[styles.totalAmount, { color: incomeColor }]}>
-                    ¥{fmt(totalIncome)}
-                  </Text>
-                  <Text style={[styles.rowChevron, { color: colors.subText }]}>
-                    ›
-                  </Text>
-                </TouchableOpacity>
-              </View>
-            )}
+            {incomeItems.length > 0
+              ? renderCategoryBreakdownSection(
+                  "収入カテゴリ",
+                  incomeItems,
+                  totalIncome,
+                  "income",
+                  incomeColor,
+                )
+              : null}
 
             {/* 支出カテゴリ */}
-            {expenseItems.length > 0 && (
-              <View
-                style={[
-                  styles.tableCard,
-                  { backgroundColor: colors.card, borderColor: colors.border },
-                ]}
-              >
-                <Text style={[styles.tableTitle, { color: expenseColor }]}>
-                  支出
-                </Text>
-                {expenseItems.map((item) => (
-                  <TouchableOpacity
-                    key={`${item.categoryId}-${item.categoryName}-${item.categoryColor}`}
-                    style={[styles.tableRow, { borderTopColor: colors.border }]}
-                    activeOpacity={0.75}
-                    onPress={() => openHistoryDrilldown(item)}
-                  >
-                    <View
-                      style={[
-                        styles.categoryDot,
-                        { backgroundColor: item.categoryColor },
-                      ]}
-                    />
-                    <Text style={[styles.categoryName, { color: colors.text }]}>
-                      {item.categoryName}
-                    </Text>
-                    <Text
-                      style={[styles.categoryAmount, { color: expenseColor }]}
-                    >
-                      ¥{fmt(item.total)}
-                    </Text>
-                    <Text
-                      style={[styles.rowChevron, { color: colors.subText }]}
-                    >
-                      ›
-                    </Text>
-                  </TouchableOpacity>
-                ))}
-                <TouchableOpacity
-                  style={[
-                    styles.tableRow,
-                    styles.totalRow,
-                    { borderTopColor: colors.border },
-                  ]}
-                  activeOpacity={0.75}
-                  onPress={() =>
-                    openHistoryDrilldown({
-                      type: "expense",
-                      categoryName: "",
-                    })
-                  }
-                >
-                  <Text style={[styles.totalLabel, { color: colors.subText }]}>
-                    合計
-                  </Text>
-                  <Text style={[styles.totalAmount, { color: expenseColor }]}>
-                    ¥{fmt(totalExpense)}
-                  </Text>
-                  <Text style={[styles.rowChevron, { color: colors.subText }]}>
-                    ›
-                  </Text>
-                </TouchableOpacity>
-              </View>
-            )}
+            {expenseItems.length > 0
+              ? renderCategoryBreakdownSection(
+                  "支出カテゴリ",
+                  expenseItems,
+                  totalExpense,
+                  "expense",
+                  expenseColor,
+                )
+              : null}
 
-            {canShowEmptyMessage && categorySummary.length === 0 && (
+            {canShowEmptyMessage && categorySummary.length === 0 ? (
               <Text style={[styles.emptyText, { color: colors.subText }]}>
                 記録がありません
               </Text>
-            )}
+            ) : null}
           </>
         ) : (
           <>
-            {/* 年次サマリー */}
-            <View
-              style={[
-                styles.summaryCard,
-                { backgroundColor: colors.card, borderColor: colors.border },
-              ]}
-            >
-              <View style={styles.summaryRow}>
-                <View style={styles.summaryItem}>
-                  <Text
-                    style={[styles.summaryLabel, { color: colors.subText }]}
-                  >
-                    収入合計
-                  </Text>
-                  {renderAmount(yearTotalIncome, "income")}
-                </View>
-                <View style={[styles.summaryDivider, { backgroundColor: colors.border }]} />
-                <View style={styles.summaryItem}>
-                  <Text
-                    style={[styles.summaryLabel, { color: colors.subText }]}
-                  >
-                    支出合計
-                  </Text>
-                  {renderAmount(yearTotalExpense, "expense")}
-                </View>
-                <View style={[styles.summaryDivider, { backgroundColor: colors.border }]} />
-                <View style={styles.summaryItem}>
-                  <Text
-                    style={[styles.summaryLabel, { color: colors.subText }]}
-                  >
-                    収支
-                  </Text>
-                  {renderAmount(yearBalance, "balance")}
-                </View>
-              </View>
-            </View>
+            {renderSummaryCard(
+              "収入合計",
+              "支出合計",
+              yearTotalIncome,
+              yearTotalExpense,
+              yearBalance,
+            )}
 
-            {/* 月別テーブル */}
-            <View
-              style={[
-                styles.tableCard,
-                { backgroundColor: colors.card, borderColor: colors.border },
-              ]}
-            >
+            {/* 月別テーブル（各数値セル背景バーグラフ付き） */}
+            <IosGroupedSection colors={colors} title={`${year}年 月別推移`}>
               <View
                 style={[
                   styles.tableHeaderRow,
-                  { borderBottomColor: colors.border },
+                  {
+                    borderBottomColor: colors.separator,
+                    backgroundColor: colors.surfaceSecondary,
+                  },
                 ]}
               >
                 <Text
                   style={[
                     styles.tableHeaderCell,
-                    { color: colors.subText, flex: 1 },
+                    { color: colors.subText, flex: 0.9 },
                   ]}
                 >
                   月
@@ -747,15 +792,30 @@ export default function SummaryScreen() {
                   収支
                 </Text>
               </View>
-              {yearlyData.map((row) => {
+              {yearlyData.map((row, idx) => {
                 const bal = row.income - row.expense;
                 const hasData = row.income > 0 || row.expense > 0;
+                const incPct = computeBarPercent(
+                  row.income,
+                  yearlyBarScales.maxFlow,
+                );
+                const expPct = computeBarPercent(
+                  row.expense,
+                  yearlyBarScales.maxFlow,
+                );
+                const balPct = computeBarPercent(
+                  bal,
+                  yearlyBarScales.maxAbsBalance,
+                );
                 return (
                   <View
                     key={row.month}
                     style={[
                       styles.yearTableRow,
-                      { borderTopColor: colors.border },
+                      idx > 0 && {
+                        borderTopWidth: StyleSheet.hairlineWidth,
+                        borderTopColor: colors.separator,
+                      },
                     ]}
                   >
                     <Text
@@ -763,32 +823,72 @@ export default function SummaryScreen() {
                     >
                       {MONTH_LABELS[row.month - 1]}
                     </Text>
-                    {renderAmount(hasData ? row.income : null, "income", "month")}
-                    {renderAmount(hasData ? row.expense : null, "expense", "month")}
-                    {renderAmount(hasData ? bal : null, "balance", "month")}
+                    {renderYearlyBarCell(
+                      hasData ? row.income : null,
+                      "income",
+                      incPct,
+                    )}
+                    {renderYearlyBarCell(
+                      hasData ? row.expense : null,
+                      "expense",
+                      expPct,
+                    )}
+                    {renderYearlyBarCell(
+                      hasData ? bal : null,
+                      "balance",
+                      balPct,
+                    )}
                   </View>
                 );
               })}
-              <View
-                style={[
-                  styles.yearTableRow,
-                  styles.totalRow,
-                  { borderTopColor: colors.border },
-                ]}
-              >
-                <Text
-                  style={[
-                    styles.yearMonthLabel,
-                    { color: colors.text, fontWeight: "700" },
-                  ]}
-                >
-                  合計
-                </Text>
-                {renderAmount(yearTotalIncome, "income", "total")}
-                {renderAmount(yearTotalExpense, "expense", "total")}
-                {renderAmount(yearBalance, "balance", "total")}
-              </View>
-            </View>
+              {(() => {
+                const yearTotalBars = computeSummaryCardBarPercents(
+                  yearTotalIncome,
+                  yearTotalExpense,
+                  yearBalance,
+                );
+                return (
+                  <View
+                    style={[
+                      styles.yearTableRow,
+                      styles.yearTotalRow,
+                      {
+                        borderTopWidth: StyleSheet.hairlineWidth,
+                        borderTopColor: colors.separator,
+                        backgroundColor: colors.card,
+                      },
+                    ]}
+                  >
+                    <Text
+                      style={[
+                        styles.yearMonthLabel,
+                        { color: colors.text, fontWeight: "700" },
+                      ]}
+                    >
+                      合計
+                    </Text>
+                    {renderYearlyBarCell(
+                      yearTotalIncome,
+                      "income",
+                      yearTotalBars.income,
+                      "total",
+                    )}
+                    {renderYearlyBarCell(
+                      yearTotalExpense,
+                      "expense",
+                      yearTotalBars.expense,
+                      "total",
+                    )}
+                    {renderYearlyBarCell(
+                      yearBalance,
+                      "balance",
+                      yearTotalBars.balance,
+                      "total",
+                    )}
+                  </View>
+                );
+              })()}
+            </IosGroupedSection>
           </>
         )}
       </ScrollView>
@@ -800,28 +900,19 @@ export default function SummaryScreen() {
 
 const styles = StyleSheet.create({
   container: { flex: 1 },
-  segmentContainer: {
-    flexDirection: "row",
-    margin: 12,
-    borderRadius: 10,
-    borderWidth: 1,
-    overflow: "hidden",
+  topControls: {
+    paddingHorizontal: 16,
+    paddingTop: 10,
+    paddingBottom: 10,
+    gap: 10,
   },
-  segmentButton: {
-    flex: 1,
-    paddingVertical: 10,
-    alignItems: "center",
-  },
-  segmentText: { fontSize: 15, fontWeight: "600", color: "#999" },
   monthNav: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
-    marginHorizontal: 12,
-    marginBottom: 8,
-    borderRadius: 10,
-    borderWidth: 1,
-    paddingHorizontal: 8,
+    borderRadius: 14,
+    borderWidth: StyleSheet.hairlineWidth,
+    paddingHorizontal: 6,
   },
   navButton: {
     width: SUMMARY_PERIOD_NAV_LAYOUT.sideButtonSize,
@@ -829,18 +920,22 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
   },
-  navArrow: { fontSize: 26 },
   monthTitleSlot: { flex: 1, alignItems: "center", paddingHorizontal: 8 },
   monthTitleButton: {
+    flexDirection: "row",
     alignItems: "center",
+    gap: 6,
     minHeight: SUMMARY_PERIOD_NAV_LAYOUT.titleMinHeight,
     justifyContent: "center",
     paddingHorizontal: SUMMARY_PERIOD_NAV_LAYOUT.titleHorizontalPadding,
     flexGrow: SUMMARY_PERIOD_NAV_LAYOUT.titleConsumesFlexibleSpace ? 1 : 0,
   },
-  monthTitle: { fontSize: 17, fontWeight: "700" },
-  monthJumpHint: { fontSize: 11, fontWeight: "700", marginTop: 2 },
-  scrollContent: { paddingHorizontal: 12, paddingBottom: 100 },
+  monthTitle: {
+    fontSize: 17,
+    fontWeight: "700",
+    fontVariant: ["tabular-nums"],
+  },
+  scrollContent: { paddingHorizontal: 16, paddingTop: 4 },
   emptyText: { textAlign: "center", marginTop: 48, fontSize: 15 },
   unavailableBlock: { paddingHorizontal: 24 },
   unavailableHint: {
@@ -850,15 +945,37 @@ const styles = StyleSheet.create({
     lineHeight: 20,
   },
   summaryCard: {
-    borderRadius: 12,
-    borderWidth: 1,
-    paddingVertical: 16,
-    paddingHorizontal: 10,
-    marginBottom: 12,
+    borderRadius: 16,
+    borderWidth: StyleSheet.hairlineWidth,
+    paddingVertical: 14,
+    paddingHorizontal: 12,
+    marginBottom: 18,
   },
-  summaryRow: { flexDirection: "row", alignItems: "center" },
-  summaryItem: { flex: 1, minWidth: 0, alignItems: "center" },
-  summaryLabel: { fontSize: 13, fontWeight: "600", marginBottom: 4 },
+  summaryRow: { flexDirection: "row", alignItems: "stretch", gap: 8 },
+  summaryItem: { flex: 1, minWidth: 0 },
+  summaryLabel: {
+    fontSize: 12,
+    fontWeight: "600",
+    marginBottom: 6,
+    textAlign: "center",
+  },
+  summaryBarBox: {
+    position: "relative",
+    borderRadius: 10,
+    overflow: "hidden",
+    paddingVertical: 9,
+    paddingHorizontal: 6,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  barFillLeft: {
+    position: "absolute",
+    top: 0,
+    bottom: 0,
+    left: 0,
+    borderTopRightRadius: 4,
+    borderBottomRightRadius: 4,
+  },
   summaryValue: {
     fontSize: 16,
     fontWeight: "700",
@@ -866,89 +983,141 @@ const styles = StyleSheet.create({
     width: "100%",
     textAlign: "center",
   },
-  summaryDivider: { width: 1, height: 40 },
-  tableCard: {
-    borderRadius: 12,
-    borderWidth: 1,
-    marginBottom: 12,
+  categoryRow: {
+    position: "relative",
     overflow: "hidden",
+    paddingHorizontal: 14,
+    paddingVertical: 11,
+    minHeight: 50,
+    justifyContent: "center",
   },
-  tableTitle: {
-    fontSize: 14,
-    fontWeight: "700",
-    padding: 12,
-    paddingBottom: 8,
+  categoryBgBar: {
+    position: "absolute",
+    top: 0,
+    bottom: 0,
+    left: 0,
   },
-  tableRow: {
+  categoryForegroundRow: {
     flexDirection: "row",
     alignItems: "center",
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-    minHeight: 44,
-    borderTopWidth: StyleSheet.hairlineWidth,
+    justifyContent: "space-between",
+    gap: 8,
   },
-  categoryDot: { width: 8, height: 8, borderRadius: 4, marginRight: 8 },
-  categoryName: { flex: 1, minWidth: 0, marginRight: 8, fontSize: 14 },
-  categoryAmount: {
-    fontSize: 14,
-    fontWeight: "600",
+  categoryNameCol: {
+    flex: 1,
+    minWidth: 0,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 9,
+  },
+  categoryName: { fontSize: 15, fontWeight: "600", flexShrink: 1 },
+  shareText: {
+    fontSize: 12,
+    fontWeight: "700",
     fontVariant: ["tabular-nums"],
   },
-  rowChevron: { fontSize: 18, fontWeight: "700", marginLeft: 8 },
-  totalRow: { backgroundColor: "rgba(0,0,0,0.03)" },
-  totalLabel: { flex: 1, fontSize: 13, fontWeight: "600" },
-  totalAmount: {
+  categoryAmountWrap: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+  },
+  categoryAmount: {
     fontSize: 15,
+    fontWeight: "700",
+    fontVariant: ["tabular-nums"],
+  },
+  totalRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    minHeight: 46,
+    borderTopWidth: StyleSheet.hairlineWidth,
+  },
+  totalLabel: { fontSize: 13, fontWeight: "700" },
+  totalAmount: {
+    fontSize: 16,
     fontWeight: "700",
     fontVariant: ["tabular-nums"],
   },
   tableHeaderRow: {
     flexDirection: "row",
     paddingHorizontal: 12,
-    paddingVertical: 8,
+    paddingVertical: 9,
     borderBottomWidth: StyleSheet.hairlineWidth,
+    gap: 6,
   },
-  tableHeaderCell: { fontSize: 12, fontWeight: "600" },
+  tableHeaderCell: { fontSize: 12, fontWeight: "700" },
   yearTableRow: {
     flexDirection: "row",
     alignItems: "center",
     paddingHorizontal: 12,
-    paddingVertical: 9,
-    borderTopWidth: StyleSheet.hairlineWidth,
+    paddingVertical: 6,
+    gap: 6,
   },
-  yearMonthLabel: { flex: 1, fontSize: 14 },
-  yearTotal: { fontWeight: "700" },
-  yearCell: {
+  yearTotalRow: {
+    paddingVertical: 8,
+  },
+  yearMonthLabel: { flex: 0.9, fontSize: 13, fontWeight: "600" },
+  yearCellBox: {
     flex: 2,
     minWidth: 0,
-    fontSize: 13,
+    position: "relative",
+    borderRadius: 7,
+    overflow: "hidden",
+    paddingVertical: 5,
+    paddingHorizontal: 6,
+    justifyContent: "center",
+  },
+  yearCellBar: {
+    position: "absolute",
+    top: 0,
+    bottom: 0,
+    left: 0,
+    borderTopRightRadius: 3,
+    borderBottomRightRadius: 3,
+  },
+  yearCellText: {
+    fontSize: 12,
+    fontWeight: "600",
     textAlign: "right",
     fontVariant: ["tabular-nums"],
   },
+  yearTotal: { fontWeight: "700" },
   budgetRow: {
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-    borderTopWidth: StyleSheet.hairlineWidth,
+    paddingHorizontal: 14,
+    paddingVertical: 13,
   },
   budgetHeaderRow: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
-    marginBottom: 8,
+    marginBottom: 9,
+    gap: 8,
   },
   budgetNameWrap: {
     flexDirection: "row",
     alignItems: "center",
     flex: 1,
-    marginRight: 10,
+    minWidth: 0,
+    gap: 9,
+  },
+  budgetCategoryName: {
+    fontSize: 15,
+    fontWeight: "600",
+    flexShrink: 1,
   },
   statusBadge: {
-    borderWidth: 1,
     borderRadius: 999,
     paddingHorizontal: 10,
     paddingVertical: 3,
   },
-  statusBadgeText: { fontSize: 11, fontWeight: "700" },
+  statusBadgeText: {
+    fontSize: 12,
+    fontWeight: "700",
+    fontVariant: ["tabular-nums"],
+  },
   progressTrack: {
     height: 8,
     borderRadius: 999,
@@ -956,16 +1125,21 @@ const styles = StyleSheet.create({
     marginBottom: 8,
   },
   progressFill: { height: "100%", borderRadius: 999 },
-  budgetDetailText: {
+  budgetFooterRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    flexWrap: "wrap",
+    gap: 6,
+  },
+  budgetMetaText: {
     fontSize: 12,
-    fontWeight: "600",
-    marginBottom: 2,
+    fontWeight: "500",
     fontVariant: ["tabular-nums"],
   },
-  inlineDatePickerWrap: {
-    marginBottom: 8,
-    borderWidth: 1,
-    borderRadius: 10,
-    overflow: "hidden",
+  budgetDeltaText: {
+    fontSize: 13,
+    fontWeight: "700",
+    fontVariant: ["tabular-nums"],
   },
 });

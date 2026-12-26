@@ -1,4 +1,4 @@
-import * as FileSystem from "expo-file-system/legacy";
+import { File, Paths } from "expo-file-system";
 
 import { type ThemeId } from "@/constants/Themes";
 import {
@@ -8,15 +8,15 @@ import {
 
 const THEME_PREFERENCE_FILE = "theme-preference.json";
 
-function preferenceFileUri(): string {
-  return `${FileSystem.documentDirectory}${THEME_PREFERENCE_FILE}`;
+function preferenceFile(): File {
+  return new File(Paths.document, THEME_PREFERENCE_FILE);
 }
 
 export async function loadThemePreference(): Promise<ThemeId | null> {
   try {
-    const info = await FileSystem.getInfoAsync(preferenceFileUri());
-    if (!info.exists) return null;
-    const raw = await FileSystem.readAsStringAsync(preferenceFileUri());
+    const file = preferenceFile();
+    if (!file.exists) return null;
+    const raw = await file.text();
     return parseThemePreference(raw);
   } catch {
     return null;
@@ -25,10 +25,7 @@ export async function loadThemePreference(): Promise<ThemeId | null> {
 
 export async function saveThemePreference(themeId: ThemeId): Promise<void> {
   try {
-    await FileSystem.writeAsStringAsync(
-      preferenceFileUri(),
-      serializeThemePreference(themeId),
-    );
+    await preferenceFile().write(serializeThemePreference(themeId));
   } catch {
     // 保存失敗は致命的でないため無視（次回起動時はデフォルト）
   }

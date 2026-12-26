@@ -1,13 +1,15 @@
 import {
   DarkTheme,
   DefaultTheme,
+  Stack,
   ThemeProvider,
-} from "@react-navigation/native";
-import { Stack, router, useSegments, type Href } from "expo-router";
+  router,
+  useSegments,
+  type Href,
+} from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import { useEffect, useRef, useState } from "react";
 import { StyleSheet, View } from "react-native";
-import "react-native-reanimated";
 
 import StartupStatusView from "@/components/StartupStatusView";
 import { AppThemeProvider, useAppTheme } from "@/hooks/useAppTheme";
@@ -170,7 +172,8 @@ function RootLayoutContent() {
         ensureHouseholdInitialized: async (householdId) => {
           const initialized = initializedHouseholdRef.current;
           if (
-            initialized?.userId !== currentUserId ||
+            !initialized ||
+            initialized.userId !== currentUserId ||
             initialized.householdId !== householdId
           ) {
             await initFirestore(householdId);

@@ -1,6 +1,5 @@
 import { query, where } from "@react-native-firebase/firestore";
-import { useIsFocused } from "@react-navigation/native";
-import { useFocusEffect } from "expo-router";
+import { useFocusEffect, useIsFocused } from "expo-router";
 import React, {
     useCallback,
     useEffect,
@@ -20,6 +19,8 @@ import {
 } from "react-native";
 
 import TransactionEditor from "@/components/TransactionEditor";
+import { IconSymbol } from "@/components/ui/IconSymbol";
+import { getCardShadow } from "@/components/ui/IosPrimitives";
 import { useBottomTabOverflow } from "@/components/ui/TabBarBackground";
 import { useAppTheme } from "@/hooks/useAppTheme";
 import { useCachedStoreOptions } from "@/hooks/useCachedStoreOptions";
@@ -475,6 +476,9 @@ export default function RecordScreen() {
             accountName: selectedAccount?.name,
             categoryName: selectedCategory?.name,
             categoryColor: selectedCategory?.color,
+            ...(selectedCategory?.icon !== undefined
+              ? { categoryIcon: selectedCategory.icon }
+              : {}),
             breakdownName: selectedBreakdown?.name,
             storeName,
           },
@@ -524,23 +528,30 @@ export default function RecordScreen() {
 
   const incomeColor = colors.income;
   const expenseColor = colors.expense;
-  const warningColor = colors.warning;
-  const exceededColor = colors.exceeded;
 
-  const getToastCardStyle = () => {
+  const getToastStyle = () => {
     if (toastVariant === "exceeded") {
-      return { backgroundColor: colors.exceeded };
+      return {
+        backgroundColor: colors.exceeded,
+        borderColor: colors.exceeded,
+        textColor: colors.mode === "dark" ? colors.onExpense : "#FFFFFF",
+      };
     }
     if (toastVariant === "warning") {
-      return { backgroundColor: colors.warning };
+      return {
+        backgroundColor: colors.warning,
+        borderColor: colors.warning,
+        textColor: colors.mode === "dark" ? "#1E160A" : "#FFFFFF",
+      };
     }
     return {
       backgroundColor:
-        colors.mode === "dark"
-          ? "rgba(58, 51, 49, 0.96)"
-          : "rgba(74, 65, 64, 0.94)",
+        colors.mode === "dark" ? colors.card : "#3E3534",
+      borderColor: colors.mode === "dark" ? colors.border : "transparent",
+      textColor: colors.mode === "dark" ? colors.text : "#FFFFFF",
     };
   };
+  const toastStyle = getToastStyle();
 
   return (
     <View style={[styles.container, { backgroundColor: colors.background }]}>
@@ -581,23 +592,33 @@ export default function RecordScreen() {
           <Animated.View
             style={[
               styles.toastCard,
-              getToastCardStyle(),
-              toastVariant === "warning" && { borderColor: warningColor },
-              toastVariant === "exceeded" && { borderColor: exceededColor },
               {
+                backgroundColor: toastStyle.backgroundColor,
+                borderColor: toastStyle.borderColor,
                 opacity: toastOpacity,
                 transform: [{ translateX: toastSlideX }],
               },
+              getCardShadow(colors),
             ]}
           >
             <View style={styles.toastRow}>
-              <Text style={styles.toastText}>{toastMessage}</Text>
+              <Text
+                style={[styles.toastText, { color: toastStyle.textColor }]}
+              >
+                {toastMessage}
+              </Text>
               <TouchableOpacity
                 style={styles.toastCloseButton}
                 onPress={hideToast}
                 activeOpacity={0.7}
+                accessibilityRole="button"
+                accessibilityLabel="通知を閉じる"
               >
-                <Text style={styles.toastCloseText}>×</Text>
+                <IconSymbol
+                  name="xmark"
+                  size={16}
+                  color={toastStyle.textColor}
+                />
               </TouchableOpacity>
             </View>
           </Animated.View>
@@ -620,30 +641,25 @@ const styles = StyleSheet.create({
     elevation: 1000,
   },
   toastCard: {
-    borderWidth: 1,
+    borderWidth: StyleSheet.hairlineWidth,
     borderColor: "transparent",
-    borderRadius: 10,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
+    borderRadius: 14,
+    paddingHorizontal: 14,
+    paddingVertical: 11,
     width: "100%",
     maxWidth: 360,
   },
   toastRow: { flexDirection: "row", alignItems: "center" },
   toastText: {
-    color: "#fff",
     fontSize: 13,
     fontWeight: "600",
     flex: 1,
   },
   toastCloseButton: {
     marginLeft: 8,
-    paddingHorizontal: 6,
-    paddingVertical: 2,
-  },
-  toastCloseText: {
-    color: "#fff",
-    fontSize: 20,
-    lineHeight: 20,
-    fontWeight: "700",
+    minWidth: 28,
+    minHeight: 28,
+    alignItems: "center",
+    justifyContent: "center",
   },
 });

@@ -21,5 +21,7 @@
 - [一括コピーはカテゴリが現存しなくても成立させる](copy-tolerates-missing-category.md)
 - [履歴一覧は既定で当日までを表示する](history-hides-future-by-default.md)
 - [起動時の世帯確認キャッシュ先出しとキャッシュ無し案内UI](startup-cache-first-household.md)
+- [iOS 27 / Xcode 27 対応に向けた Expo SDK 58・RNFirebase v27・expo-file-system 新 API 移行](expo-sdk-58-ios27-migration.md)
+- [iOS 27 標準寄せ UI 刷新・未使用依存削減・ローカルデモプレビュー整備](ios27-native-ui-refresh.md)
 
 新しい重要判断を追加した場合は、この一覧と [開発者向けドキュメント](../development.md) の更新要否も確認します。

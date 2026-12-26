@@ -24,10 +24,9 @@ test('Expo Metro PostCSS override retains parsing and transformation APIs', asyn
   assert.equal(postcss.parse(result.css).first.selector, '.fixture');
 });
 
-test('Expo Router query serialization preserves encoded route parameters', () => {
-  const query = fromPackage('expo-router')('query-string');
-  assert.equal(query.stringify({ name: '日本語', percent: '%FF' }, { sort: false }),
-    'name=%E6%97%A5%E6%9C%AC%E8%AA%9E&percent=%25FF');
+test('Expo Router no longer depends on legacy query-string / decode-uri-component', () => {
+  const routerRequire = fromPackage('expo-router');
+  assert.throws(() => routerRequire.resolve('query-string'), { code: 'MODULE_NOT_FOUND' });
 });
 
 test('Firestore gRPC override retains credentials and metadata APIs', () => {
@@ -107,16 +106,8 @@ test('Tar override supports CommonJS archive creation and extraction', async () 
     await tar.x({ file: archive, cwd: outDir });
     assert.equal(fs.readFileSync(path.join(outDir, 'hello.txt'), 'utf8'), 'ok');
 
-    const expoCliRequire = createRequire(fromPackage('expo').resolve('@expo/cli/package.json'));
-    const expoTar = expoCliRequire('tar');
-    const streamOutDir = path.join(workDir, 'stream-out');
-    fs.mkdirSync(streamOutDir);
-    const { pipeline } = require('node:stream/promises');
-    await pipeline(
-      fs.createReadStream(archive),
-      expoTar.extract({ cwd: streamOutDir })
-    );
-    assert.equal(fs.readFileSync(path.join(streamOutDir, 'hello.txt'), 'utf8'), 'ok');
+    const expoCliPkg = require(fromPackage('expo').resolve('@expo/cli/package.json'));
+    assert.equal(expoCliPkg.dependencies?.tar, undefined);
   } finally {
     fs.rmSync(workDir, { recursive: true, force: true });
   }

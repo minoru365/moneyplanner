@@ -1,23 +1,31 @@
 import * as Haptics from "expo-haptics";
 import React from "react";
 import {
-    Modal,
-    StyleSheet,
-    Text,
-    TouchableOpacity,
-    View,
+  Modal,
+  Platform,
+  StyleSheet,
+  Text,
+  TouchableOpacity,
+  View,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
-import { applyNumericInputKey, type NumericInputKey } from "@/lib/numericInput";
+import {
+  applyNumericInputKey,
+  type NumericInputKey,
+} from "@/lib/numericInput";
 
-type NumericInputModalColors = {
+export type NumericInputModalColors = {
   text: string;
   subText: string;
   background: string;
   card: string;
+  surfaceSecondary?: string;
   border: string;
+  separator?: string;
   tint: string;
+  onTint?: string;
+  tintSoft?: string;
 };
 
 type NumericInputModalProps = {
@@ -77,6 +85,9 @@ export default function NumericInputModal({
   useNativeModal = true,
 }: NumericInputModalProps) {
   const rows = allowOperators ? OPERATOR_ROWS : DIGIT_ROWS;
+  const surfaceBg = colors.surfaceSecondary ?? colors.background;
+  const separatorColor = colors.separator ?? colors.border;
+  const onTintColor = colors.onTint ?? "#FFFFFF";
 
   const handlePress = (key: NumericInputKey) => {
     playKeyFeedback();
@@ -88,12 +99,21 @@ export default function NumericInputModal({
   const content = visible ? (
     <View style={styles.overlay}>
       <SafeAreaView
+        edges={["bottom"]}
         style={[
           styles.sheet,
           { backgroundColor: colors.card, borderColor: colors.border },
         ]}
       >
-        <View style={[styles.header, { borderBottomColor: colors.border }]}>
+        <View style={styles.grabberRow}>
+          <View
+            style={[styles.grabber, { backgroundColor: colors.border }]}
+          />
+        </View>
+
+        <View
+          style={[styles.header, { borderBottomColor: separatorColor }]}
+        >
           <TouchableOpacity onPress={onCancel} style={styles.headerButton}>
             <Text style={[styles.cancelText, { color: colors.subText }]}>
               閉じる
@@ -105,7 +125,7 @@ export default function NumericInputModal({
           </TouchableOpacity>
         </View>
 
-        <View style={[styles.preview, { backgroundColor: colors.background }]}>
+        <View style={[styles.preview, { backgroundColor: surfaceBg }]}>
           <Text
             numberOfLines={1}
             adjustsFontSizeToFit
@@ -122,42 +142,59 @@ export default function NumericInputModal({
         <View style={styles.keypad}>
           {rows.map((row, rowIndex) => (
             <View key={rowIndex} style={styles.keyRow}>
-              {row.map((key) => (
-                <TouchableOpacity
-                  key={key}
-                  style={[
-                    styles.key,
-                    {
-                      borderColor: colors.border,
-                      backgroundColor: colors.background,
-                    },
-                    isOperatorKey(key) && { backgroundColor: colors.tint },
-                  ]}
-                  onPress={() => handlePress(key)}
-                >
-                  <Text
+              {row.map((key) => {
+                const isOp = isOperatorKey(key);
+                const isAction = key === "clear" || key === "backspace";
+                return (
+                  <TouchableOpacity
+                    key={key}
+                    activeOpacity={0.75}
                     style={[
-                      styles.keyText,
-                      { color: isOperatorKey(key) ? "#fff" : colors.text },
+                      styles.key,
+                      {
+                        backgroundColor: isOp
+                          ? colors.tint
+                          : isAction
+                            ? surfaceBg
+                            : colors.background,
+                        borderColor: isOp ? colors.tint : colors.border,
+                      },
                     ]}
+                    onPress={() => handlePress(key)}
                   >
-                    {getKeyLabel(key)}
-                  </Text>
-                </TouchableOpacity>
-              ))}
+                    <Text
+                      style={[
+                        styles.keyText,
+                        {
+                          color: isOp
+                            ? onTintColor
+                            : isAction
+                              ? colors.subText
+                              : colors.text,
+                        },
+                      ]}
+                    >
+                      {getKeyLabel(key)}
+                    </Text>
+                  </TouchableOpacity>
+                );
+              })}
             </View>
           ))}
         </View>
 
         {onEvaluate ? (
           <TouchableOpacity
+            activeOpacity={0.85}
             style={[styles.evaluateButton, { backgroundColor: colors.tint }]}
             onPress={() => {
               playKeyFeedback();
               onEvaluate();
             }}
           >
-            <Text style={styles.evaluateButtonText}>計算</Text>
+            <Text style={[styles.evaluateButtonText, { color: onTintColor }]}>
+              計算して確定
+            </Text>
           </TouchableOpacity>
         ) : null}
       </SafeAreaView>
@@ -169,7 +206,12 @@ export default function NumericInputModal({
   }
 
   return (
-    <Modal visible={visible} animationType="slide" transparent>
+    <Modal
+      visible={visible}
+      animationType="slide"
+      transparent
+      onRequestClose={onCancel}
+    >
       {content}
     </Modal>
   );
@@ -179,78 +221,90 @@ function isOperatorKey(key: NumericInputKey): boolean {
   return key === "+" || key === "-" || key === "*" || key === "/";
 }
 
-/**
- * キーを押したときの触覚フィードバック。
- *
- * `selectionAsync` は iOS の標準キーボードに近い軽いクリック感で、
- * 連打しても重くならない。触覚に対応していない端末では何も起きない。
- * 入力の妨げにならないよう待たずに投げっぱなしにし、失敗も握りつぶす。
- */
 function playKeyFeedback(): void {
-  void Haptics.selectionAsync().catch(() => undefined);
+  if (Platform.OS === "ios") {
+    void Haptics.selectionAsync().catch(() => undefined);
+  }
 }
 
 const styles = StyleSheet.create({
   overlay: {
-    ...StyleSheet.absoluteFillObject,
+    position: "absolute",
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
     flex: 1,
     justifyContent: "flex-end",
-    backgroundColor: "rgba(0,0,0,0.35)",
+    backgroundColor: "rgba(0,0,0,0.4)",
     zIndex: 20,
     elevation: 20,
   },
   sheet: {
-    borderTopLeftRadius: 18,
-    borderTopRightRadius: 18,
-    borderWidth: 1,
+    borderTopLeftRadius: 24,
+    borderTopRightRadius: 24,
+    borderTopWidth: StyleSheet.hairlineWidth,
     overflow: "hidden",
   },
+  grabberRow: {
+    alignItems: "center",
+    paddingTop: 8,
+    paddingBottom: 2,
+  },
+  grabber: {
+    width: 36,
+    height: 4,
+    borderRadius: 2,
+  },
   header: {
-    minHeight: 54,
+    minHeight: 48,
     borderBottomWidth: StyleSheet.hairlineWidth,
     alignItems: "center",
     flexDirection: "row",
     justifyContent: "space-between",
-    paddingHorizontal: 12,
+    paddingHorizontal: 16,
   },
-  headerButton: { minWidth: 64, paddingVertical: 12 },
-  cancelText: { fontSize: 15, fontWeight: "700" },
-  doneText: { fontSize: 15, fontWeight: "700", textAlign: "right" },
+  headerButton: { minWidth: 64, paddingVertical: 10 },
+  cancelText: { fontSize: 16, fontWeight: "500" },
+  doneText: { fontSize: 16, fontWeight: "700", textAlign: "right" },
   title: { fontSize: 16, fontWeight: "700" },
   preview: {
-    margin: 12,
-    borderRadius: 12,
-    paddingHorizontal: 14,
+    marginHorizontal: 14,
+    marginTop: 12,
+    marginBottom: 10,
+    borderRadius: 14,
+    paddingHorizontal: 16,
     paddingVertical: 14,
   },
   previewText: {
-    fontSize: 30,
+    fontSize: 32,
     fontWeight: "700",
     textAlign: "right",
     fontVariant: ["tabular-nums"],
   },
   evaluateButton: {
-    marginHorizontal: 12,
+    marginHorizontal: 14,
     marginTop: 2,
     marginBottom: 12,
-    borderRadius: 12,
-    paddingVertical: 12,
+    borderRadius: 14,
+    minHeight: 48,
     alignItems: "center",
+    justifyContent: "center",
   },
-  evaluateButtonText: { color: "#fff", fontSize: 16, fontWeight: "700" },
-  keypad: { paddingHorizontal: 12, paddingBottom: 12, gap: 8 },
+  evaluateButtonText: { fontSize: 16, fontWeight: "700" },
+  keypad: { paddingHorizontal: 14, paddingBottom: 10, gap: 8 },
   keyRow: { flexDirection: "row", gap: 8 },
   key: {
     flex: 1,
     minHeight: 54,
-    borderWidth: 1,
-    borderRadius: 12,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderRadius: 14,
     alignItems: "center",
     justifyContent: "center",
   },
   keyText: {
     fontSize: 22,
-    fontWeight: "700",
+    fontWeight: "600",
     fontVariant: ["tabular-nums"],
   },
 });

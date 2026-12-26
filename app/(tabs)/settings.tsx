@@ -10,6 +10,7 @@ import {
     ActionSheetIOS,
     Alert,
     Animated,
+    Easing,
     InputAccessoryView,
     Keyboard,
     Modal,
@@ -24,11 +25,25 @@ import {
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import CategoryEditorPanel, {
+    type CategoryEditorInitialDraft,
+    type CategoryEditorSubmitPayload,
+} from "@/components/CategoryEditorPanel";
 import { InviteQrCode } from "@/components/InviteQrCode";
 import MoneyInputModal from "@/components/MoneyInputModal";
 import ProgressOverlay, {
     type ProgressOverlayProgress,
 } from "@/components/ProgressOverlay";
+import { IconSymbol } from "@/components/ui/IconSymbol";
+import {
+    CategoryBadge,
+    IosGroupedSection,
+    IosIconBadge,
+    IosListRow,
+    IosSegmentedControl,
+} from "@/components/ui/IosPrimitives";
+import { useBottomTabOverflow } from "@/components/ui/TabBarBackground";
+import { resolveCategoryIcon } from "@/constants/CategoryIcons";
 import { THEME_IDS, THEMES } from "@/constants/Themes";
 import { useAppTheme } from "@/hooks/useAppTheme";
 import { useCsvImportPurchase } from "@/hooks/useCsvImportPurchase";
@@ -50,7 +65,6 @@ import {
     Account,
     addAccount,
     addBreakdown,
-    addCategory,
     Breakdown,
     Category,
     DEFAULT_ACCOUNT_ID,
@@ -58,7 +72,6 @@ import {
     deleteBreakdown,
     deleteCategory,
     deleteHouseholdDataAndCurrentUserProfile,
-    deleteMonthlyBudget,
     getAccounts,
     getAllTransactions,
     getBreakdownsByCategory,
@@ -69,15 +82,18 @@ import {
     mapAccount,
     resetCategoryAndBreakdownsToDefault,
     resetFirestoreForDevelopment,
-    setMonthlyBudget,
+    saveCategoryWithBudget,
     TransactionType,
     updateAccountBalance,
     updateAccountName,
     updateBreakdown,
     updateBreakdownDisplayOrders,
-    updateCategory,
     updateCategoryDisplayOrders,
 } from "@/lib/firestore";
+import {
+    buildCategorySavePlan,
+    generateClientCategoryId,
+} from "@/lib/categorySavePlan";
 import { buildFirestoreQueryKey } from "@/lib/firestoreSubscription";
 import {
     approveJoinRequest,
@@ -96,7 +112,6 @@ import { buildBudgetInputMap } from "@/lib/settingsBudgetEditor";
 import { getMemberRemovalActionLabel } from "@/lib/settingsHouseholdMembers";
 import {
     formatAccountBalanceInputDisplay,
-    formatBudgetInputDisplay,
     getSettingsKeyboardAccessoryPreview,
     resolveAccountBalanceInput,
     resolveBudgetInput,
@@ -136,10 +151,11 @@ const PRESET_COLORS = [
 
 const KEYBOARD_ACCESSORY_VIEW_ID = "settings-keyboard-accessory";
 
-type NumericInputTarget = "category-budget" | "account-balance";
+type NumericInputTarget = "account-balance";
 
 export default function SettingsScreen() {
   const { colors, themeId, setThemeId } = useAppTheme();
+  const bottomTabOverflow = useBottomTabOverflow();
   const { showFutureTransactions, setShowFutureTransactions } =
     useHistoryDisplayPreference();
   const insets = useSafeAreaInsets();
@@ -150,7 +166,7 @@ export default function SettingsScreen() {
     restore: restoreCsvImport,
   } = useCsvImportPurchase();
 
-  const sheetAnim = useRef(new Animated.Value(600)).current;
+  const sheetAnim = useRef(new Animated.Value(220)).current;
 
   const [categories, setCategories] = useState<Category[]>([]);
   const [breakdowns, setBreakdowns] = useState<Breakdown[]>([]);
@@ -161,18 +177,20 @@ export default function SettingsScreen() {
   const [showEditorModal, setShowEditorModal] = useState(false);
   // 口座の残高保存は全取引を読むため時間がかかる。実行中フラグでボタンに反映する。
   const [savingAccount, setSavingAccount] = useState(false);
+  const [savingCategory, setSavingCategory] = useState(false);
+  const savingCategoryRef = useRef(false);
   const [managerMode, setManagerMode] = useState<"category" | "account">(
     "category",
   );
 
   useEffect(() => {
     if (showEditorModal) {
-      sheetAnim.setValue(600);
-      Animated.spring(sheetAnim, {
+      sheetAnim.setValue(220);
+      Animated.timing(sheetAnim, {
         toValue: 0,
+        duration: 200,
+        easing: Easing.out(Easing.cubic),
         useNativeDriver: true,
-        tension: 60,
-        friction: 12,
       }).start();
     }
   }, [showEditorModal, sheetAnim]);
@@ -186,11 +204,9 @@ export default function SettingsScreen() {
   const [categoryEditingId, setCategoryEditingId] = useState<string | null>(
     null,
   );
-  const [categoryNameInput, setCategoryNameInput] = useState("");
-  const [categoryColorInput, setCategoryColorInput] = useState(
-    PRESET_COLORS[5],
-  );
-  const [categoryBudgetInput, setCategoryBudgetInput] = useState("");
+  const [categoryEditorDraft, setCategoryEditorDraft] =
+    useState<CategoryEditorInitialDraft | null>(null);
+  const [categoryEditorNonce, setCategoryEditorNonce] = useState(0);
 
   const [breakdownEditingId, setBreakdownEditingId] = useState<string | null>(
     null,
@@ -456,33 +472,24 @@ export default function SettingsScreen() {
   const editorMeta = buildEditorMeta(managerTab, isEditingCurrentTab);
 
   const keyboardAccessoryPreview = useMemo(() => {
-    const budgetValue =
-      activeKeyboardField?.kind === "budget" ? categoryBudgetInput : "";
-
     return getSettingsKeyboardAccessoryPreview(activeKeyboardField, {
-      categoryName: categoryNameInput,
+      categoryName: "",
       breakdownName: breakdownNameInput,
       accountName: accountNameInput,
       accountBalance: accountBalanceInput,
-      budgetValue,
+      budgetValue: "",
     });
   }, [
     accountBalanceInput,
     accountNameInput,
     activeKeyboardField,
     breakdownNameInput,
-    categoryBudgetInput,
-    categoryNameInput,
   ]);
 
   const resetCategoryForm = () => {
     setCategoryEditingId(null);
-    setCategoryNameInput("");
-    setCategoryBudgetInput("");
+    setCategoryEditorDraft(null);
     setActiveKeyboardField(null);
-    setCategoryColorInput(
-      activeType === "income" ? PRESET_COLORS[0] : PRESET_COLORS[5],
-    );
   };
 
   const resetBreakdownForm = () => {
@@ -624,75 +631,122 @@ export default function SettingsScreen() {
   };
 
   const numericModalValue =
-    numericInputTarget === "category-budget"
-      ? categoryBudgetInput
-      : numericInputTarget === "account-balance"
-        ? accountBalanceInput
-        : "";
+    numericInputTarget === "account-balance" ? accountBalanceInput : "";
   const handleNumericModalChange = (value: string) => {
-    if (numericInputTarget === "category-budget") setCategoryBudgetInput(value);
     if (numericInputTarget === "account-balance") setAccountBalanceInput(value);
   };
 
-  const handleSaveCategory = async () => {
+  const handleSaveCategory = async (payload: CategoryEditorSubmitPayload) => {
     if (!guardSettingsWrite()) return;
+    if (savingCategoryRef.current) return;
 
-    const trimmed = categoryNameInput.trim();
+    const trimmed = payload.name.trim();
     if (!trimmed) {
       Alert.alert("エラー", "カテゴリ名を入力してください");
       return;
     }
 
+    const trimmedBudget = payload.budget.trim();
     const shouldSaveBudget =
-      activeType === "expense" && categoryBudgetInput.trim().length > 0;
+      activeType === "expense" && trimmedBudget.length > 0;
     const parsedBudgetAmount = shouldSaveBudget
-      ? resolveBudgetInput(categoryBudgetInput)
+      ? resolveBudgetInput(trimmedBudget)
       : null;
     if (shouldSaveBudget && parsedBudgetAmount === null) {
       Alert.alert("エラー", "予算額の入力内容を確認してください");
       return;
     }
 
-    let savedCategoryId: string;
+    const plan = buildCategorySavePlan({
+      editingId: payload.id,
+      pendingCreateId: payload.pendingCreateId,
+      activeType,
+      trimmedBudget,
+      initialBudget: payload.initialBudget,
+      parsedBudgetAmount,
+    });
+
+    savingCategoryRef.current = true;
+    setSavingCategory(true);
     try {
-      if (categoryEditingId) {
-        await waitForPendingWrite(
-          updateCategory(categoryEditingId, trimmed, categoryColorInput),
-          WRITE_ACK_TIMEOUT_MS,
+      const writeResult = await waitForPendingWrite(
+        saveCategoryWithBudget({
+          id: plan.mode === "update" ? plan.targetCategoryId : null,
+          presetId: plan.mode === "create" ? plan.targetCategoryId : undefined,
+          name: trimmed,
+          type: activeType,
+          color: payload.color,
+          icon: payload.icon,
+          budgetAction: plan.budgetAction,
+        }),
+        WRITE_ACK_TIMEOUT_MS,
+      );
+      const savedCategoryId =
+        writeResult.status === "acknowledged"
+          ? writeResult.value
+          : plan.targetCategoryId;
+
+      if (plan.mode === "update") {
+        setCategories((prev) =>
+          prev.map((cat) =>
+            cat.id === savedCategoryId
+              ? {
+                  ...cat,
+                  name: trimmed,
+                  color: payload.color,
+                  icon: payload.icon,
+                }
+              : cat,
+          ),
         );
-        savedCategoryId = categoryEditingId;
       } else {
-        const result = await waitForPendingWrite(
-          addCategory(trimmed, activeType, categoryColorInput),
-          WRITE_ACK_TIMEOUT_MS,
+        setCategories((prev) =>
+          prev.some((cat) => cat.id === savedCategoryId)
+            ? prev
+            : [
+                ...prev,
+                {
+                  id: savedCategoryId,
+                  name: trimmed,
+                  type: activeType,
+                  color: payload.color,
+                  icon: payload.icon,
+                  displayOrder: prev.filter((c) => c.type === activeType)
+                    .length,
+                  isDefault: false,
+                },
+              ],
         );
-        savedCategoryId =
-          result.status === "acknowledged" ? result.value : "unknown";
       }
 
-      if (activeType === "expense") {
-        if (!categoryBudgetInput) {
-          await waitForPendingWrite(
-            deleteMonthlyBudget(savedCategoryId),
-            WRITE_ACK_TIMEOUT_MS,
-          );
-        } else if (parsedBudgetAmount !== null && parsedBudgetAmount >= 0) {
-          await waitForPendingWrite(
-            setMonthlyBudget(savedCategoryId, parsedBudgetAmount),
-            WRITE_ACK_TIMEOUT_MS,
-          );
-        }
+      if (plan.budgetAction.kind === "set") {
+        const nextBudgetStr = String(plan.budgetAction.amount);
+        setBudgetInputs((prev) => ({
+          ...prev,
+          [savedCategoryId]: nextBudgetStr,
+        }));
+      } else if (plan.budgetAction.kind === "delete") {
+        setBudgetInputs((prev) => {
+          const next = { ...prev };
+          delete next[savedCategoryId];
+          return next;
+        });
       }
 
-      await load();
-      await loadBudgetEditor();
       resetCategoryForm();
       setShowEditorModal(false);
+      if (plan.mode === "create") {
+        void Promise.all([load(), loadBudgetEditor()]).catch(() => {});
+      }
     } catch (error) {
       Alert.alert(
         "エラー",
         error instanceof Error ? error.message : "保存に失敗しました",
       );
+      void Promise.all([load(), loadBudgetEditor()]).catch(() => {});
+    } finally {
+      savingCategoryRef.current = false;
+      setSavingCategory(false);
     }
   };
 
@@ -701,9 +755,18 @@ export default function SettingsScreen() {
 
     setCategoryEditingId(cat.id);
     const draft = buildCategoryEditorDraft(cat);
-    setCategoryNameInput(draft.name);
-    setCategoryColorInput(draft.color);
-    setCategoryBudgetInput(budgetInputs[cat.id] ?? "");
+    const initialIcon =
+      cat.icon === ""
+        ? ""
+        : (resolveCategoryIcon(draft.icon ?? cat.icon, cat.name) ?? "");
+    setCategoryEditorDraft({
+      id: cat.id,
+      name: draft.name,
+      color: draft.color,
+      icon: initialIcon,
+      budget: budgetInputs[cat.id] ?? "",
+    });
+    setCategoryEditorNonce((n) => n + 1);
     setManagerTab("category");
     setShowEditorModal(true);
   };
@@ -927,8 +990,17 @@ export default function SettingsScreen() {
       activeType,
       activeType === "income" ? PRESET_COLORS[0] : PRESET_COLORS[5],
     );
-    setCategoryNameInput(draft.name);
-    setCategoryColorInput(draft.color);
+    const defaultIcon =
+      activeType === "income" ? "yensign.circle.fill" : "star.fill";
+    setCategoryEditorDraft({
+      id: null,
+      pendingCreateId: generateClientCategoryId(),
+      name: draft.name,
+      color: draft.color,
+      icon: defaultIcon,
+      budget: "",
+    });
+    setCategoryEditorNonce((n) => n + 1);
     setManagerTab("category");
     setShowEditorModal(true);
   };
@@ -1432,8 +1504,8 @@ export default function SettingsScreen() {
               await load();
               setSelectedCategoryId(null);
               setCategoryEditingId(null);
+              setCategoryEditorDraft(null);
               setBreakdownEditingId(null);
-              setCategoryNameInput("");
               setBreakdownNameInput("");
               Alert.alert("完了", "DBを初期化しました（開発用）");
             } catch {
@@ -1449,504 +1521,548 @@ export default function SettingsScreen() {
   const expenseColor = colors.expense;
 
   return (
-    <ScrollView
-      style={[styles.container, { backgroundColor: colors.background }]}
-      contentContainerStyle={styles.content}
-    >
-      <View
-        style={[
-          styles.section,
-          { backgroundColor: colors.card, borderColor: colors.border },
+    <View style={[styles.container, { backgroundColor: colors.background }]}>
+      <ScrollView
+        style={styles.container}
+        contentContainerStyle={[
+          styles.content,
+          { paddingBottom: bottomTabOverflow + 24 },
         ]}
+        showsVerticalScrollIndicator={false}
       >
-        <Text style={[styles.sectionTitle, { color: colors.text }]}>
-          データ
-        </Text>
-        <TouchableOpacity
-          style={[styles.actionButton, { backgroundColor: colors.tint }]}
-          onPress={handleExportCSV}
-          disabled={exporting}
-        >
-          <Text style={styles.actionButtonText}>
-            {exporting ? "出力中..." : "CSVで書き出す"}
-          </Text>
-        </TouchableOpacity>
-        <TouchableOpacity
-          style={[
-            styles.actionButton,
-            styles.importButton,
-            { backgroundColor: colors.tint },
-            isSettingsWriteDisabled && styles.disabledControl,
-          ]}
-          onPress={handleImportCSV}
-          disabled={importing || isSettingsWriteDisabled}
-        >
-          <Text style={styles.actionButtonText}>
-            {importing ? "取り込み中..." : "CSVを取り込む"}
-          </Text>
-        </TouchableOpacity>
-      </View>
-
-      <View
-        style={[
-          styles.section,
-          { backgroundColor: colors.card, borderColor: colors.border },
-        ]}
-      >
-        <Text style={[styles.sectionTitle, { color: colors.text }]}>
-          カテゴリ/内訳
-        </Text>
         {isSettingsWriteDisabled ? (
-          <Text style={[styles.offlineNoticeText, { color: colors.subText }]}>
-            オフライン中は設定変更できません
-          </Text>
-        ) : null}
-        <Text style={[styles.sectionDescription, { color: colors.subText }]}>
-          カテゴリ・内訳の追加・編集・削除ができます。
-        </Text>
-        <TouchableOpacity
-          style={[
-            styles.actionButton,
-            { backgroundColor: colors.tint },
-            isSettingsWriteDisabled && styles.disabledControl,
-          ]}
-          onPress={handleOpenManager}
-          disabled={isSettingsWriteDisabled}
-        >
-          <Text style={styles.actionButtonText}>管理画面を開く</Text>
-        </TouchableOpacity>
-        <TouchableOpacity
-          style={[
-            styles.actionButton,
-            styles.resetDefaultButton,
-            isSettingsWriteDisabled && styles.disabledControl,
-          ]}
-          onPress={handleResetMasterToDefault}
-          disabled={isSettingsWriteDisabled}
-        >
-          <Text style={styles.actionButtonText}>
-            カテゴリ/内訳をデフォルトに戻す
-          </Text>
-        </TouchableOpacity>
-      </View>
-
-      <View
-        style={[
-          styles.section,
-          { backgroundColor: colors.card, borderColor: colors.border },
-        ]}
-      >
-        <Text style={[styles.sectionTitle, { color: colors.text }]}>
-          口座設定
-        </Text>
-        <Text style={[styles.sectionDescription, { color: colors.subText }]}>
-          口座の追加・編集・削除ができます。
-        </Text>
-        <TouchableOpacity
-          style={[
-            styles.actionButton,
-            styles.accountManagerButton,
-            isSettingsWriteDisabled && styles.disabledControl,
-          ]}
-          onPress={handleOpenAccountManager}
-          disabled={isSettingsWriteDisabled}
-        >
-          <Text style={styles.actionButtonText}>口座管理を開く</Text>
-        </TouchableOpacity>
-      </View>
-
-      <View
-        style={[
-          styles.section,
-          { backgroundColor: colors.card, borderColor: colors.border },
-        ]}
-      >
-        <Text style={[styles.sectionTitle, { color: colors.text }]}>
-          履歴の表示
-        </Text>
-        <Text style={[styles.sectionDescription, { color: colors.subText }]}>
-          この端末にのみ保存されます。
-        </Text>
-        <View style={styles.preferenceRow}>
-          <View style={styles.preferenceLabelColumn}>
-            <Text style={[styles.preferenceLabel, { color: colors.text }]}>
-              未来の記録を表示
-            </Text>
-            <Text
-              style={[styles.preferenceHint, { color: colors.subText }]}
-            >
-              オフのときは、履歴一覧に今日までの記録だけを出します。検索で終了日を
-              指定した場合はその指定に従います。
-            </Text>
-          </View>
-          <Switch
-            value={showFutureTransactions}
-            onValueChange={setShowFutureTransactions}
-            trackColor={{ true: colors.tint, false: colors.border }}
-            accessibilityLabel="未来の記録を表示"
-          />
-        </View>
-      </View>
-
-      <View
-        style={[
-          styles.section,
-          { backgroundColor: colors.card, borderColor: colors.border },
-        ]}
-      >
-        <Text style={[styles.sectionTitle, { color: colors.text }]}>
-          配色テーマ
-        </Text>
-        <Text style={[styles.sectionDescription, { color: colors.subText }]}>
-          アプリ全体の配色を選べます。この端末にのみ保存されます。
-        </Text>
-        <View style={styles.themeGrid}>
-          {THEME_IDS.map((id) => {
-            const theme = THEMES[id];
-            const selected = id === themeId;
-            return (
-              <TouchableOpacity
-                key={id}
-                style={[
-                  styles.themeOption,
-                  {
-                    backgroundColor: theme.background,
-                    borderColor: selected ? colors.tint : colors.border,
-                    borderWidth: selected ? 2 : 1,
-                  },
-                ]}
-                onPress={() => setThemeId(id)}
-                accessibilityRole="button"
-                accessibilityState={{ selected }}
-              >
-                <View style={styles.themeSwatchRow}>
-                  <View
-                    style={[
-                      styles.themeSwatch,
-                      {
-                        backgroundColor: theme.card,
-                        borderColor: theme.border,
-                      },
-                    ]}
-                  />
-                  <View
-                    style={[
-                      styles.themeSwatch,
-                      { backgroundColor: theme.tint },
-                    ]}
-                  />
-                  <View
-                    style={[
-                      styles.themeSwatch,
-                      { backgroundColor: theme.income },
-                    ]}
-                  />
-                  <View
-                    style={[
-                      styles.themeSwatch,
-                      { backgroundColor: theme.expense },
-                    ]}
-                  />
-                </View>
-                <Text style={[styles.themeLabel, { color: theme.text }]}>
-                  {theme.label}
-                </Text>
-                {selected ? (
-                  <Text
-                    style={[styles.themeSelectedMark, { color: theme.tint }]}
-                  >
-                    ✓ 使用中
-                  </Text>
-                ) : null}
-              </TouchableOpacity>
-            );
-          })}
-        </View>
-      </View>
-
-      <View
-        style={[
-          styles.section,
-          { backgroundColor: colors.card, borderColor: colors.border },
-        ]}
-      >
-        <TouchableOpacity
-          style={styles.collapsibleHeader}
-          onPress={() => setHouseholdSectionExpanded((value) => !value)}
-          activeOpacity={0.7}
-        >
-          <Text
+          <View
             style={[
-              styles.sectionTitle,
-              styles.collapsibleTitle,
-              { color: colors.text },
+              styles.offlineBanner,
+              {
+                backgroundColor: colors.warningSoft,
+                borderColor: colors.warning,
+              },
             ]}
           >
-            世帯
-          </Text>
-          <Text style={[styles.collapsibleChevron, { color: colors.subText }]}>
-            {householdSectionExpanded ? "▲ 閉じる" : "▼ 開く"}
-          </Text>
-        </TouchableOpacity>
-        {householdSectionExpanded ? (
-          <View style={styles.collapsibleBody}>
-            <Text
-              style={[styles.sectionDescription, { color: colors.subText }]}
-            >
-              招待コードと世帯メンバーを確認できます。
+            <IconSymbol
+              name="wifi.slash"
+              size={16}
+              color={colors.warning}
+            />
+            <Text style={[styles.offlineBannerText, { color: colors.warning }]}>
+              オフライン中は設定の変更ができません
             </Text>
-            <View style={[styles.infoRow, { borderColor: colors.border }]}>
-              <Text style={[styles.infoLabel, { color: colors.subText }]}>
-                招待コード
-              </Text>
-              <Text style={[styles.infoValue, { color: colors.text }]}>
-                {householdLoading ? "読み込み中..." : (inviteCode ?? "未設定")}
-              </Text>
+          </View>
+        ) : null}
+
+        <IosGroupedSection colors={colors} title="マスタ管理">
+          <IosListRow
+            colors={colors}
+            icon="tag.fill"
+            iconColor={colors.expense}
+            iconBg={colors.expenseSoft}
+            label="カテゴリ・内訳"
+            subtitle="追加・編集・並び替え・月次予算"
+            showChevron
+            disabled={isSettingsWriteDisabled}
+            onPress={handleOpenManager}
+          />
+          <IosListRow
+            colors={colors}
+            icon="building.columns.fill"
+            iconColor={colors.income}
+            iconBg={colors.incomeSoft}
+            label="口座管理"
+            subtitle="口座の追加・名称・残高設定"
+            showChevron
+            showDivider
+            disabled={isSettingsWriteDisabled}
+            onPress={handleOpenAccountManager}
+          />
+          <IosListRow
+            colors={colors}
+            icon="arrow.counterclockwise"
+            iconColor={colors.warning}
+            iconBg={colors.warningSoft}
+            label="カテゴリ・内訳を初期状態に戻す"
+            showDivider
+            disabled={isSettingsWriteDisabled}
+            onPress={handleResetMasterToDefault}
+          />
+        </IosGroupedSection>
+
+        <IosGroupedSection colors={colors} title="データ（CSV）">
+          <IosListRow
+            colors={colors}
+            icon="square.and.arrow.up"
+            iconColor={colors.tint}
+            iconBg={colors.tintSoft}
+            label={exporting ? "出力中..." : "CSVで書き出す"}
+            subtitle="Excel対応 UTF-8（BOM付き）"
+            showChevron={!exporting}
+            disabled={exporting}
+            onPress={handleExportCSV}
+          />
+          <IosListRow
+            colors={colors}
+            icon="square.and.arrow.down"
+            iconColor={colors.tint}
+            iconBg={colors.tintSoft}
+            label={importing ? "取り込み中..." : "CSVを取り込む"}
+            showChevron={!importing}
+            showDivider
+            disabled={importing || isSettingsWriteDisabled}
+            onPress={handleImportCSV}
+          />
+        </IosGroupedSection>
+
+        <IosGroupedSection
+          colors={colors}
+          title="表示"
+          footer="この端末にのみ保存されます。オフのときは履歴一覧に今日までの記録だけを表示します（検索で終了日を指定した場合を除く）。"
+        >
+          <IosListRow
+            colors={colors}
+            icon="clock.fill"
+            iconColor={colors.tint}
+            iconBg={colors.tintSoft}
+            label="未来の記録を表示"
+            trailing={
+              <Switch
+                value={showFutureTransactions}
+                onValueChange={setShowFutureTransactions}
+                trackColor={{ true: colors.tint, false: colors.border }}
+                accessibilityLabel="未来の記録を表示"
+              />
+            }
+          />
+        </IosGroupedSection>
+
+        <IosGroupedSection
+          colors={colors}
+          title="配色テーマ"
+          footer="アプリ全体の配色を選べます。この端末にのみ保存されます。"
+          cardStyle={styles.themeCardPadding}
+        >
+          <View style={styles.themeGrid}>
+            {THEME_IDS.map((id) => {
+              const theme = THEMES[id];
+              const selected = id === themeId;
+              return (
+                <TouchableOpacity
+                  key={id}
+                  activeOpacity={0.8}
+                  style={[
+                    styles.themeOption,
+                    {
+                      backgroundColor: theme.background,
+                      borderColor: selected ? colors.tint : theme.border,
+                      borderWidth: selected ? 2 : 1,
+                    },
+                  ]}
+                  onPress={() => setThemeId(id)}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected }}
+                >
+                  <View style={styles.themeTopRow}>
+                    <View style={styles.themeSwatchRow}>
+                      <View
+                        style={[
+                          styles.themeSwatch,
+                          {
+                            backgroundColor: theme.card,
+                            borderColor: theme.border,
+                          },
+                        ]}
+                      />
+                      <View
+                        style={[
+                          styles.themeSwatch,
+                          { backgroundColor: theme.tint },
+                        ]}
+                      />
+                      <View
+                        style={[
+                          styles.themeSwatch,
+                          { backgroundColor: theme.income },
+                        ]}
+                      />
+                      <View
+                        style={[
+                          styles.themeSwatch,
+                          { backgroundColor: theme.expense },
+                        ]}
+                      />
+                    </View>
+                    {selected ? (
+                      <IconSymbol
+                        name="checkmark.circle.fill"
+                        size={18}
+                        color={theme.tint}
+                      />
+                    ) : null}
+                  </View>
+                  <Text style={[styles.themeLabel, { color: theme.text }]}>
+                    {theme.label}
+                  </Text>
+                </TouchableOpacity>
+              );
+            })}
+          </View>
+        </IosGroupedSection>
+
+        <IosGroupedSection colors={colors} title="家族・世帯">
+          <TouchableOpacity
+            style={styles.collapsibleHeader}
+            onPress={() => setHouseholdSectionExpanded((value) => !value)}
+            activeOpacity={0.7}
+            accessibilityRole="button"
+            accessibilityState={{ expanded: householdSectionExpanded }}
+          >
+            <View style={styles.collapsibleLeading}>
+              <IosIconBadge
+                icon="person.2.fill"
+                color={colors.income}
+                backgroundColor={colors.incomeSoft}
+              />
+              <View style={styles.collapsibleTextCol}>
+                <Text style={[styles.collapsibleTitle, { color: colors.text }]}>
+                  世帯とメンバー管理
+                </Text>
+                <Text
+                  style={[styles.collapsibleSubtitle, { color: colors.subText }]}
+                >
+                  招待コード・QR・承認リクエスト
+                </Text>
+              </View>
             </View>
-            <TouchableOpacity
+            <IconSymbol
+              name={householdSectionExpanded ? "chevron.up" : "chevron.down"}
+              size={18}
+              color={colors.subText}
+            />
+          </TouchableOpacity>
+
+          {householdSectionExpanded ? (
+            <View
               style={[
-                styles.actionButton,
-                styles.inviteCodeButton,
-                isSettingsWriteDisabled && styles.disabledControl,
+                styles.collapsibleBody,
+                { borderTopColor: colors.separator },
               ]}
-              onPress={handleRegenerateInviteCode}
-              disabled={
-                isSettingsWriteDisabled ||
-                householdLoading ||
-                regeneratingInviteCode ||
-                !householdId
-              }
             >
-              <Text style={styles.actionButtonText}>
-                {regeneratingInviteCode ? "再発行中..." : "招待コードを再発行"}
-              </Text>
-            </TouchableOpacity>
-            <TouchableOpacity
-              style={[
-                styles.actionButton,
-                styles.inviteCodeButton,
-                !inviteCode && styles.disabledControl,
-              ]}
-              onPress={() => setShowInviteQr(true)}
-              disabled={!inviteCode || householdLoading}
-            >
-              <Text style={styles.actionButtonText}>招待コードをQRで表示</Text>
-            </TouchableOpacity>
-            <Text style={[styles.groupLabel, { color: colors.subText }]}>
-              メンバー
-            </Text>
-            {householdMembers.length === 0 ? (
-              <Text style={[styles.emptyText, { color: colors.subText }]}>
-                メンバー情報がありません
-              </Text>
-            ) : (
-              householdMembers.map((member) => {
-                const isSelf = member.uid === currentUser?.uid;
-                return (
-                  <View
-                    key={member.uid}
-                    style={[
-                      styles.memberRow,
-                      {
-                        borderColor: isSelf ? colors.tint : colors.border,
-                        backgroundColor: isSelf
-                          ? colors.tint + "12"
-                          : colors.background,
-                      },
-                    ]}
-                  >
-                    <View style={styles.memberInfoWrap}>
-                      <View style={styles.memberNameRow}>
-                        <Text style={[styles.itemName, { color: colors.text }]}>
-                          {member.displayName}
-                        </Text>
-                        {isSelf ? (
+              <View
+                style={[
+                  styles.inviteCodeBox,
+                  {
+                    backgroundColor: colors.surfaceSecondary,
+                    borderColor: colors.border,
+                  },
+                ]}
+              >
+                <Text style={[styles.infoLabel, { color: colors.subText }]}>
+                  招待コード
+                </Text>
+                <Text style={[styles.infoValue, { color: colors.text }]}>
+                  {householdLoading ? "読み込み中..." : (inviteCode ?? "未設定")}
+                </Text>
+              </View>
+
+              <IosListRow
+                colors={colors}
+                icon="qrcode"
+                iconColor={colors.tint}
+                iconBg={colors.tintSoft}
+                label="招待コードをQRで表示"
+                showChevron
+                disabled={!inviteCode || householdLoading}
+                onPress={() => setShowInviteQr(true)}
+              />
+              <IosListRow
+                colors={colors}
+                icon="arrow.counterclockwise"
+                iconColor={colors.tint}
+                iconBg={colors.tintSoft}
+                label={
+                  regeneratingInviteCode
+                    ? "再発行中..."
+                    : "招待コードを再発行"
+                }
+                showDivider
+                disabled={
+                  isSettingsWriteDisabled ||
+                  householdLoading ||
+                  regeneratingInviteCode ||
+                  !householdId
+                }
+                onPress={handleRegenerateInviteCode}
+              />
+
+              <View
+                style={[
+                  styles.subBlock,
+                  { borderTopColor: colors.separator },
+                ]}
+              >
+                <Text style={[styles.groupLabel, { color: colors.subText }]}>
+                  メンバー
+                </Text>
+                {householdMembers.length === 0 ? (
+                  <Text style={[styles.emptyText, { color: colors.subText }]}>
+                    メンバー情報がありません
+                  </Text>
+                ) : (
+                  householdMembers.map((member) => {
+                    const isSelf = member.uid === currentUser?.uid;
+                    return (
+                      <View
+                        key={member.uid}
+                        style={[
+                          styles.memberRow,
+                          {
+                            borderColor: isSelf ? colors.tint : colors.border,
+                            backgroundColor: isSelf
+                              ? colors.tintSoft
+                              : colors.surfaceSecondary,
+                          },
+                        ]}
+                      >
+                        <View style={styles.memberInfoWrap}>
+                          <View style={styles.memberNameRow}>
+                            <Text
+                              style={[styles.itemName, { color: colors.text }]}
+                            >
+                              {member.displayName}
+                            </Text>
+                            {isSelf ? (
+                              <View
+                                style={[
+                                  styles.selfBadgeWrap,
+                                  { backgroundColor: colors.tint },
+                                ]}
+                              >
+                                <Text
+                                  style={[
+                                    styles.selfBadge,
+                                    { color: colors.onTint },
+                                  ]}
+                                >
+                                  自分
+                                </Text>
+                              </View>
+                            ) : null}
+                          </View>
                           <Text
                             style={[
-                              styles.selfBadge,
+                              styles.memberUidText,
+                              { color: colors.subText },
+                            ]}
+                            numberOfLines={1}
+                          >
+                            {member.uid}
+                          </Text>
+                        </View>
+                        <TouchableOpacity
+                          style={[
+                            styles.memberActionButton,
+                            {
+                              borderColor: isSelf
+                                ? colors.warning
+                                : colors.danger,
+                              backgroundColor: isSelf
+                                ? colors.warningSoft
+                                : colors.dangerSoft,
+                            },
+                            isSettingsWriteDisabled && styles.disabledControl,
+                          ]}
+                          onPress={() => handleRemoveMember(member)}
+                          disabled={isSettingsWriteDisabled}
+                        >
+                          <Text
+                            style={[
+                              styles.memberActionText,
                               {
-                                color: colors.tint,
-                                borderColor: colors.tint,
+                                color: isSelf ? colors.warning : colors.danger,
+                              },
+                              isSettingsWriteDisabled && {
+                                color: colors.subText,
                               },
                             ]}
                           >
-                            自分
+                            {getMemberRemovalActionLabel(
+                              currentUser?.uid,
+                              member.uid,
+                            )}
                           </Text>
-                        ) : null}
+                        </TouchableOpacity>
                       </View>
-                      <Text
-                        style={[
-                          styles.memberUidText,
-                          { color: colors.subText },
-                        ]}
-                        numberOfLines={1}
-                      >
-                        {member.uid}
-                      </Text>
-                    </View>
-                    <TouchableOpacity
+                    );
+                  })
+                )}
+
+                <Text style={[styles.groupLabel, { color: colors.subText }]}>
+                  参加リクエスト
+                </Text>
+                {pendingJoinRequests.length === 0 ? (
+                  <Text style={[styles.emptyText, { color: colors.subText }]}>
+                    承認待ちの参加リクエストはありません
+                  </Text>
+                ) : (
+                  pendingJoinRequests.map((request) => (
+                    <View
+                      key={request.uid}
                       style={[
-                        styles.memberActionButton,
+                        styles.requestRow,
                         {
-                          borderColor: isSelf ? "#C98A4B" : "#C25E6E",
-                          backgroundColor: isSelf ? "#F9F0E4" : "#F9E9EC",
+                          borderColor: colors.border,
+                          backgroundColor: colors.surfaceSecondary,
                         },
-                        isSettingsWriteDisabled && styles.disabledControl,
                       ]}
-                      onPress={() => handleRemoveMember(member)}
-                      disabled={isSettingsWriteDisabled}
                     >
-                      <Text
-                        style={[
-                          styles.memberActionText,
-                          { color: isSelf ? "#B36A00" : "#B71C1C" },
-                          isSettingsWriteDisabled && { color: colors.subText },
-                        ]}
-                      >
-                        {getMemberRemovalActionLabel(
-                          currentUser?.uid,
-                          member.uid,
-                        )}
-                      </Text>
-                    </TouchableOpacity>
-                  </View>
-                );
-              })
-            )}
+                      <View style={styles.memberInfoWrap}>
+                        <Text
+                          style={[styles.itemName, { color: colors.text }]}
+                        >
+                          {request.displayName}
+                        </Text>
+                        <Text
+                          style={[
+                            styles.memberUidText,
+                            { color: colors.subText },
+                          ]}
+                          numberOfLines={1}
+                        >
+                          {request.uid}
+                        </Text>
+                      </View>
+                      <View style={styles.requestActions}>
+                        <TouchableOpacity
+                          style={[
+                            styles.requestButton,
+                            {
+                              borderColor: colors.safe,
+                              backgroundColor: colors.safeSoft,
+                            },
+                            isSettingsWriteDisabled && styles.disabledControl,
+                          ]}
+                          onPress={() => handleApproveJoinRequest(request)}
+                          disabled={isSettingsWriteDisabled}
+                        >
+                          <Text
+                            style={[
+                              styles.requestButtonText,
+                              { color: colors.safe },
+                            ]}
+                          >
+                            承認
+                          </Text>
+                        </TouchableOpacity>
+                        <TouchableOpacity
+                          style={[
+                            styles.requestButton,
+                            {
+                              borderColor: colors.danger,
+                              backgroundColor: colors.dangerSoft,
+                            },
+                            isSettingsWriteDisabled && styles.disabledControl,
+                          ]}
+                          onPress={() => handleRejectJoinRequest(request)}
+                          disabled={isSettingsWriteDisabled}
+                        >
+                          <Text
+                            style={[
+                              styles.requestButtonText,
+                              { color: colors.danger },
+                            ]}
+                          >
+                            却下
+                          </Text>
+                        </TouchableOpacity>
+                      </View>
+                    </View>
+                  ))
+                )}
+              </View>
+            </View>
+          ) : null}
+        </IosGroupedSection>
 
-            <Text style={[styles.groupLabel, { color: colors.subText }]}>
-              参加リクエスト
-            </Text>
-            {pendingJoinRequests.length === 0 ? (
-              <Text style={[styles.emptyText, { color: colors.subText }]}>
-                承認待ちの参加リクエストはありません
-              </Text>
-            ) : (
-              pendingJoinRequests.map((request) => (
-                <View
-                  key={request.uid}
-                  style={[styles.requestRow, { borderColor: colors.border }]}
-                >
-                  <View style={styles.memberInfoWrap}>
-                    <Text style={[styles.itemName, { color: colors.text }]}>
-                      {request.displayName}
-                    </Text>
-                    <Text
-                      style={[styles.memberUidText, { color: colors.subText }]}
-                      numberOfLines={1}
-                    >
-                      {request.uid}
-                    </Text>
-                  </View>
-                  <View style={styles.requestActions}>
-                    <TouchableOpacity
-                      style={[
-                        styles.requestButton,
-                        styles.requestApproveButton,
-                        isSettingsWriteDisabled && styles.disabledControl,
-                      ]}
-                      onPress={() => handleApproveJoinRequest(request)}
-                      disabled={isSettingsWriteDisabled}
-                    >
-                      <Text style={styles.requestApproveText}>承認</Text>
-                    </TouchableOpacity>
-                    <TouchableOpacity
-                      style={[
-                        styles.requestButton,
-                        styles.requestRejectButton,
-                        isSettingsWriteDisabled && styles.disabledControl,
-                      ]}
-                      onPress={() => handleRejectJoinRequest(request)}
-                      disabled={isSettingsWriteDisabled}
-                    >
-                      <Text style={styles.requestRejectText}>却下</Text>
-                    </TouchableOpacity>
-                  </View>
-                </View>
-              ))
-            )}
-          </View>
-        ) : null}
-      </View>
-
-      <View
-        style={[
-          styles.section,
-          { backgroundColor: colors.card, borderColor: colors.border },
-        ]}
-      >
-        <TouchableOpacity
-          style={styles.collapsibleHeader}
-          onPress={() => setAccountSectionExpanded((value) => !value)}
-          activeOpacity={0.7}
-        >
-          <Text
-            style={[
-              styles.sectionTitle,
-              styles.collapsibleTitle,
-              { color: colors.text },
-            ]}
+        <IosGroupedSection colors={colors} title="アカウント">
+          <TouchableOpacity
+            style={styles.collapsibleHeader}
+            onPress={() => setAccountSectionExpanded((value) => !value)}
+            activeOpacity={0.7}
+            accessibilityRole="button"
+            accessibilityState={{ expanded: accountSectionExpanded }}
           >
-            アカウント
-          </Text>
-          <Text style={[styles.collapsibleChevron, { color: colors.subText }]}>
-            {accountSectionExpanded ? "▲ 閉じる" : "▼ 開く"}
-          </Text>
-        </TouchableOpacity>
-        {accountSectionExpanded ? (
-          <View style={styles.collapsibleBody}>
-            <TouchableOpacity
-              style={[styles.actionButton, styles.signOutButton]}
-              onPress={handleSignOut}
-            >
-              <Text style={styles.actionButtonText}>ログアウト</Text>
-            </TouchableOpacity>
-            <TouchableOpacity
+            <View style={styles.collapsibleLeading}>
+              <IosIconBadge
+                icon="person.crop.circle.fill"
+                color={colors.subText}
+                backgroundColor={colors.surfaceSecondary}
+              />
+              <View style={styles.collapsibleTextCol}>
+                <Text style={[styles.collapsibleTitle, { color: colors.text }]}>
+                  ログアウト・アカウント削除
+                </Text>
+              </View>
+            </View>
+            <IconSymbol
+              name={accountSectionExpanded ? "chevron.up" : "chevron.down"}
+              size={18}
+              color={colors.subText}
+            />
+          </TouchableOpacity>
+          {accountSectionExpanded ? (
+            <View
               style={[
-                styles.actionButton,
-                styles.accountDeleteButton,
-                isSettingsWriteDisabled && styles.disabledControl,
+                styles.collapsibleBody,
+                { borderTopColor: colors.separator },
               ]}
-              onPress={handleDeleteAccountAndAllData}
-              disabled={isSettingsWriteDisabled || deletingAccount}
             >
-              <Text style={styles.actionButtonText}>
-                {deletingAccount ? "削除中..." : "アカウントを削除（全データ削除）"}
-              </Text>
-            </TouchableOpacity>
-          </View>
-        ) : null}
-      </View>
+              <IosListRow
+                colors={colors}
+                icon="rectangle.portrait.and.arrow.right"
+                iconColor={colors.subText}
+                iconBg={colors.surfaceSecondary}
+                label="ログアウト"
+                onPress={handleSignOut}
+              />
+              <IosListRow
+                colors={colors}
+                icon="trash.fill"
+                label={
+                  deletingAccount
+                    ? "削除中..."
+                    : "アカウントを削除（全データ削除）"
+                }
+                destructive
+                showDivider
+                disabled={isSettingsWriteDisabled || deletingAccount}
+                onPress={handleDeleteAccountAndAllData}
+              />
+            </View>
+          ) : null}
+        </IosGroupedSection>
 
-      {__DEV__ && (
-        <View
-          style={[
-            styles.section,
-            { backgroundColor: colors.card, borderColor: colors.border },
-          ]}
-        >
-          <Text style={[styles.sectionTitle, { color: colors.text }]}>
-            開発用
-          </Text>
-          <TouchableOpacity
-            style={[styles.actionButton, styles.devPreviewButton]}
-            onPress={() => router.push("/dev-ui-preview" as Href)}
-          >
-            <Text style={styles.actionButtonText}>開発用: UIプレビュー</Text>
-          </TouchableOpacity>
-          <TouchableOpacity
-            style={[
-              styles.actionButton,
-              styles.devResetButton,
-              isSettingsWriteDisabled && styles.disabledControl,
-            ]}
-            onPress={handleResetDatabase}
-            disabled={isSettingsWriteDisabled}
-          >
-            <Text style={styles.actionButtonText}>開発用: DBをリセット</Text>
-          </TouchableOpacity>
-        </View>
-      )}
+        {__DEV__ ? (
+          <IosGroupedSection colors={colors} title="開発用">
+            <IosListRow
+              colors={colors}
+              icon="wrench.and.screwdriver"
+              iconColor={colors.subText}
+              iconBg={colors.surfaceSecondary}
+              label="開発用: UIプレビュー"
+              showChevron
+              onPress={() => router.push("/dev-ui-preview" as Href)}
+            />
+            <IosListRow
+              colors={colors}
+              icon="trash.fill"
+              label="開発用: DBをリセット"
+              destructive
+              showDivider
+              disabled={isSettingsWriteDisabled}
+              onPress={handleResetDatabase}
+            />
+          </IosGroupedSection>
+        ) : null}
+      </ScrollView>
 
       <Modal visible={showInviteQr} transparent animationType="fade">
         <View style={styles.modalOverlay}>
@@ -1978,7 +2094,11 @@ export default function SettingsScreen() {
               ]}
               onPress={() => setShowInviteQr(false)}
             >
-              <Text style={styles.actionButtonText}>閉じる</Text>
+              <Text
+                style={[styles.actionButtonText, { color: colors.onTint }]}
+              >
+                閉じる
+              </Text>
             </TouchableOpacity>
           </View>
         </View>
@@ -2009,84 +2129,40 @@ export default function SettingsScreen() {
               </TouchableOpacity>
             </View>
 
-            {managerMode === "category" && (
-              <View style={[styles.tabRow, { borderColor: colors.border }]}>
-                <TouchableOpacity
-                  style={[
-                    styles.tabButton,
-                    managerTab === "category" && {
-                      backgroundColor: colors.tint,
-                    },
-                  ]}
-                  onPress={() => setManagerTab("category")}
-                >
-                  <Text
-                    style={[
-                      styles.tabButtonText,
-                      managerTab === "category" && { color: "#fff" },
-                    ]}
-                  >
-                    カテゴリ
-                  </Text>
-                </TouchableOpacity>
-                <TouchableOpacity
-                  style={[
-                    styles.tabButton,
-                    managerTab === "breakdown" && {
-                      backgroundColor: colors.tint,
-                    },
-                  ]}
-                  onPress={() => setManagerTab("breakdown")}
-                >
-                  <Text
-                    style={[
-                      styles.tabButtonText,
-                      managerTab === "breakdown" && { color: "#fff" },
-                    ]}
-                  >
-                    内訳
-                  </Text>
-                </TouchableOpacity>
-              </View>
-            )}
+            {managerMode === "category" ? (
+              <IosSegmentedControl
+                colors={colors}
+                value={managerTab === "breakdown" ? "breakdown" : "category"}
+                onChange={(next) => setManagerTab(next)}
+                options={[
+                  { value: "category", label: "カテゴリ" },
+                  { value: "breakdown", label: "内訳" },
+                ]}
+                style={styles.managerSegmentWrap}
+              />
+            ) : null}
 
             {managerTab !== "account" ? (
-              <View style={[styles.typeToggle, { borderColor: colors.border }]}>
-                <TouchableOpacity
-                  style={[
-                    styles.typeButton,
-                    activeType === "income" && { backgroundColor: incomeColor },
-                  ]}
-                  onPress={() => handleTypeChange("income")}
-                >
-                  <Text
-                    style={[
-                      styles.typeText,
-                      activeType === "income" && { color: "#fff" },
-                    ]}
-                  >
-                    収入
-                  </Text>
-                </TouchableOpacity>
-                <TouchableOpacity
-                  style={[
-                    styles.typeButton,
-                    activeType === "expense" && {
-                      backgroundColor: expenseColor,
-                    },
-                  ]}
-                  onPress={() => handleTypeChange("expense")}
-                >
-                  <Text
-                    style={[
-                      styles.typeText,
-                      activeType === "expense" && { color: "#fff" },
-                    ]}
-                  >
-                    支出
-                  </Text>
-                </TouchableOpacity>
-              </View>
+              <IosSegmentedControl
+                colors={colors}
+                value={activeType}
+                onChange={handleTypeChange}
+                options={[
+                  {
+                    value: "income",
+                    label: "収入",
+                    activeColor: incomeColor,
+                    onActiveColor: colors.onIncome,
+                  },
+                  {
+                    value: "expense",
+                    label: "支出",
+                    activeColor: expenseColor,
+                    onActiveColor: colors.onExpense,
+                  },
+                ]}
+                style={styles.managerTypeWrap}
+              />
             ) : null}
 
             <View style={styles.managerBody}>
@@ -2141,12 +2217,14 @@ export default function SettingsScreen() {
                           {categoryIndex + 1}
                         </Text>
                       </TouchableOpacity>
-                      <View
-                        style={[
-                          styles.categoryDot,
-                          { backgroundColor: cat.color },
-                        ]}
-                      />
+                      <View style={styles.categoryBadgeCell}>
+                        <CategoryBadge
+                          color={cat.color}
+                          icon={cat.icon}
+                          categoryName={cat.name}
+                          size={30}
+                        />
+                      </View>
                       <Text style={[styles.itemName, { color: colors.text }]}>
                         {cat.name}
                       </Text>
@@ -2410,103 +2488,30 @@ export default function SettingsScreen() {
                 </TouchableOpacity>
               </View>
 
+              {managerTab === "category" && categoryEditorDraft ? (
+                <CategoryEditorPanel
+                  key={`category-editor-${categoryEditorNonce}`}
+                  colors={colors}
+                  activeType={activeType}
+                  presetColors={PRESET_COLORS}
+                  initialDraft={categoryEditorDraft}
+                  submitLabel={editorMeta.submitLabel}
+                  canDelete={editorDeleteVisible}
+                  disabled={isSettingsWriteDisabled}
+                  saving={savingCategory}
+                  onCancel={handleCloseEditorModal}
+                  onSubmit={(payload) => {
+                    void handleSaveCategory(payload);
+                  }}
+                  onDelete={handleDeleteFromEditor}
+                />
+              ) : (
               <ScrollView
                 contentContainerStyle={styles.editorContent}
                 keyboardShouldPersistTaps="handled"
                 automaticallyAdjustKeyboardInsets
               >
-                {managerTab === "category" ? (
-                  <>
-                    <Text
-                      style={[styles.groupLabel, { color: colors.subText }]}
-                    >
-                      カテゴリ名
-                    </Text>
-                    <TextInput
-                      style={[
-                        styles.textInput,
-                        { borderColor: colors.border, color: colors.text },
-                      ]}
-                      value={categoryNameInput}
-                      onChangeText={setCategoryNameInput}
-                      onFocus={() =>
-                        setActiveKeyboardField({ kind: "category-name" })
-                      }
-                      onBlur={() => setActiveKeyboardField(null)}
-                      placeholder="カテゴリ名"
-                      placeholderTextColor={colors.subText}
-                      maxLength={20}
-                      returnKeyType="done"
-                      blurOnSubmit
-                      onSubmitEditing={Keyboard.dismiss}
-                      inputAccessoryViewID={
-                        Platform.OS === "ios"
-                          ? KEYBOARD_ACCESSORY_VIEW_ID
-                          : undefined
-                      }
-                    />
-
-                    <Text
-                      style={[styles.groupLabel, { color: colors.subText }]}
-                    >
-                      色
-                    </Text>
-                    <View style={styles.colorGrid}>
-                      {PRESET_COLORS.map((c) => (
-                        <TouchableOpacity
-                          key={c}
-                          style={[
-                            styles.colorSwatch,
-                            { backgroundColor: c },
-                            categoryColorInput === c &&
-                              styles.colorSwatchSelected,
-                            isSettingsWriteDisabled && styles.disabledControl,
-                          ]}
-                          disabled={isSettingsWriteDisabled}
-                          onPress={() => setCategoryColorInput(c)}
-                        />
-                      ))}
-                    </View>
-
-                    {activeType === "expense" && (
-                      <>
-                        <Text
-                          style={[styles.groupLabel, { color: colors.subText }]}
-                        >
-                          月次予算
-                        </Text>
-                        <TouchableOpacity
-                          style={[
-                            styles.textInput,
-                            styles.numericInputButton,
-                            { borderColor: colors.border },
-                            isSettingsWriteDisabled && styles.disabledControl,
-                          ]}
-                          disabled={isSettingsWriteDisabled}
-                          onPress={() => {
-                            Keyboard.dismiss();
-                            setActiveKeyboardField(null);
-                            setNumericInputTarget("category-budget");
-                          }}
-                        >
-                          <Text
-                            style={[
-                              styles.numericInputButtonText,
-                              {
-                                color: categoryBudgetInput
-                                  ? colors.text
-                                  : colors.subText,
-                              },
-                            ]}
-                          >
-                            {formatBudgetInputDisplay(categoryBudgetInput) ||
-                              "予算なし"}
-                          </Text>
-                        </TouchableOpacity>
-                      </>
-                    )}
-                  </>
-                ) : managerTab === "breakdown" ? (
+                {managerTab === "breakdown" ? (
                   <>
                     <Text
                       style={[styles.groupLabel, { color: colors.subText }]}
@@ -2683,14 +2688,14 @@ export default function SettingsScreen() {
                     ]}
                     disabled={isSettingsWriteDisabled || savingAccount}
                     onPress={
-                      managerTab === "category"
-                        ? handleSaveCategory
-                        : managerTab === "breakdown"
-                          ? handleSaveBreakdown
-                          : handleSaveAccount
+                      managerTab === "breakdown"
+                        ? handleSaveBreakdown
+                        : handleSaveAccount
                     }
                   >
-                    <Text style={[styles.formButtonText, { color: "#fff" }]}>
+                    <Text
+                      style={[styles.formButtonText, { color: colors.onTint }]}
+                    >
                       {editorMeta.submitLabel}
                     </Text>
                   </TouchableOpacity>
@@ -2699,38 +2704,42 @@ export default function SettingsScreen() {
                   <TouchableOpacity
                     style={[
                       styles.editorDeleteButton,
+                      {
+                        borderColor: colors.danger,
+                        backgroundColor: colors.dangerSoft,
+                      },
                       isSettingsWriteDisabled && styles.disabledControl,
                     ]}
                     disabled={isSettingsWriteDisabled}
                     onPress={handleDeleteFromEditor}
                   >
-                    <Text style={styles.editorDeleteButtonText}>
-                      {managerTab === "category"
-                        ? "このカテゴリを削除"
-                        : managerTab === "breakdown"
-                          ? "この内訳を削除"
-                          : "この口座を削除"}
+                    <Text
+                      style={[
+                        styles.editorDeleteButtonText,
+                        { color: colors.danger },
+                      ]}
+                    >
+                      {managerTab === "breakdown"
+                        ? "この内訳を削除"
+                        : "この口座を削除"}
                     </Text>
                   </TouchableOpacity>
                 ) : null}
               </ScrollView>
+              )}
             </Animated.View>
           </View>
         )}
         <MoneyInputModal
           visible={numericInputTarget !== null}
-          title={
-            numericInputTarget === "account-balance" ? "初期残高" : "月次予算"
-          }
+          title="初期残高"
           value={numericModalValue}
-          placeholder={
-            numericInputTarget === "account-balance" ? "¥0" : "予算なし"
-          }
+          placeholder="¥0"
           colors={colors}
           allowOperators
-          allowNegative={numericInputTarget === "account-balance"}
+          allowNegative
           onChange={handleNumericModalChange}
-          emptyValue={numericInputTarget === "account-balance" ? 0 : null}
+          emptyValue={0}
           onInvalidExpression={() =>
             Alert.alert("エラー", "計算式を確認してください")
           }
@@ -2801,38 +2810,70 @@ export default function SettingsScreen() {
           importProgress ?? accountDeletionProgress ?? memberRemovalProgress
         }
       />
-    </ScrollView>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
   container: { flex: 1 },
-  content: { padding: 12, paddingBottom: 100 },
-  section: {
+  content: { paddingHorizontal: 16, paddingTop: 10 },
+  offlineBanner: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
     borderRadius: 12,
-    borderWidth: 1,
-    padding: 16,
-    marginBottom: 12,
+    borderWidth: StyleSheet.hairlineWidth,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    marginBottom: 14,
   },
-  sectionTitle: { fontSize: 16, fontWeight: "700", marginBottom: 8 },
+  offlineBannerText: {
+    fontSize: 13,
+    fontWeight: "600",
+    flex: 1,
+  },
   collapsibleHeader: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
+    paddingHorizontal: 16,
+    paddingVertical: 12,
+    minHeight: 54,
+    gap: 10,
   },
-  collapsibleTitle: { marginBottom: 0 },
-  collapsibleChevron: { fontSize: 12, fontWeight: "600" },
-  collapsibleBody: { marginTop: 12 },
-  sectionDescription: { fontSize: 13, marginBottom: 12, lineHeight: 20 },
-  preferenceRow: {
+  collapsibleLeading: {
     flexDirection: "row",
     alignItems: "center",
-    justifyContent: "space-between",
     gap: 12,
+    flex: 1,
+    minWidth: 0,
   },
-  preferenceLabelColumn: { flex: 1 },
-  preferenceLabel: { fontSize: 15, fontWeight: "600" },
-  preferenceHint: { fontSize: 12, lineHeight: 18, marginTop: 4 },
+  collapsibleTextCol: {
+    flex: 1,
+    minWidth: 0,
+  },
+  collapsibleTitle: { fontSize: 16, fontWeight: "500" },
+  collapsibleSubtitle: { fontSize: 12, marginTop: 2 },
+  collapsibleBody: {
+    borderTopWidth: StyleSheet.hairlineWidth,
+  },
+  inviteCodeBox: {
+    margin: 14,
+    marginBottom: 8,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderRadius: 12,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+  },
+  subBlock: {
+    borderTopWidth: StyleSheet.hairlineWidth,
+    paddingHorizontal: 14,
+    paddingTop: 6,
+    paddingBottom: 14,
+  },
+  themeCardPadding: {
+    padding: 12,
+  },
   themeGrid: {
     flexDirection: "row",
     flexWrap: "wrap",
@@ -2841,73 +2882,42 @@ const styles = StyleSheet.create({
   themeOption: {
     flexBasis: "47%",
     flexGrow: 1,
-    borderRadius: 12,
+    borderRadius: 14,
     padding: 12,
+  },
+  themeTopRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    marginBottom: 10,
   },
   themeSwatchRow: {
     flexDirection: "row",
-    gap: 6,
-    marginBottom: 8,
+    gap: 5,
   },
   themeSwatch: {
-    width: 18,
-    height: 18,
-    borderRadius: 9,
+    width: 16,
+    height: 16,
+    borderRadius: 8,
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: "transparent",
   },
   themeLabel: { fontSize: 14, fontWeight: "700" },
-  themeSelectedMark: { fontSize: 12, fontWeight: "700", marginTop: 4 },
   actionButton: {
-    borderRadius: 10,
-    paddingVertical: 14,
+    borderRadius: 14,
+    minHeight: 48,
     alignItems: "center",
+    justifyContent: "center",
   },
   disabledControl: { opacity: 0.45 },
-  importButton: {
-    marginTop: 10,
-  },
-  devResetButton: {
-    backgroundColor: "#B71C1C",
-    marginTop: 10,
-  },
-  devPreviewButton: {
-    backgroundColor: "#455A64",
-    marginTop: 10,
-  },
-  resetDefaultButton: {
-    backgroundColor: "#C98A4B",
-    marginTop: 10,
-  },
-  accountManagerButton: {
-    backgroundColor: "#00695C",
-    marginTop: 10,
-  },
-  inviteCodeButton: {
-    backgroundColor: "#00695C",
-    marginBottom: 14,
-  },
-  signOutButton: {
-    backgroundColor: "#455A64",
-  },
-  accountDeleteButton: {
-    backgroundColor: "#B71C1C",
-    marginTop: 10,
-  },
-  actionButtonText: { color: "#fff", fontSize: 15, fontWeight: "600" },
-  infoRow: {
-    borderWidth: 1,
-    borderRadius: 10,
-    padding: 12,
-    marginBottom: 8,
-  },
+  actionButtonText: { fontSize: 16, fontWeight: "700" },
   infoLabel: { fontSize: 12, fontWeight: "600", marginBottom: 4 },
-  infoValue: { fontSize: 18, fontWeight: "700", letterSpacing: 2 },
+  infoValue: { fontSize: 20, fontWeight: "700", letterSpacing: 2.5 },
   memberRow: {
     flexDirection: "row",
     alignItems: "center",
-    borderWidth: 1,
-    borderRadius: 10,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderRadius: 12,
     padding: 12,
     marginBottom: 8,
     gap: 8,
@@ -2919,25 +2929,26 @@ const styles = StyleSheet.create({
   },
   memberInfoWrap: { flex: 1, minWidth: 0 },
   memberUidText: { fontSize: 11, marginTop: 2 },
-  selfBadge: {
-    fontSize: 11,
-    fontWeight: "700",
-    borderWidth: 1,
-    borderRadius: 10,
+  selfBadgeWrap: {
+    borderRadius: 999,
     paddingHorizontal: 8,
     paddingVertical: 2,
   },
+  selfBadge: {
+    fontSize: 11,
+    fontWeight: "700",
+  },
   memberActionButton: {
-    borderWidth: 1,
-    borderRadius: 8,
-    paddingHorizontal: 10,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderRadius: 10,
+    paddingHorizontal: 11,
     paddingVertical: 7,
   },
   memberActionText: { fontSize: 13, fontWeight: "700" },
   requestRow: {
-    borderWidth: 1,
-    borderRadius: 8,
-    paddingHorizontal: 10,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderRadius: 12,
+    paddingHorizontal: 12,
     paddingVertical: 10,
     marginBottom: 8,
     flexDirection: "row",
@@ -2949,21 +2960,20 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   requestButton: {
-    borderWidth: 1,
-    borderRadius: 8,
-    paddingHorizontal: 10,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderRadius: 10,
+    paddingHorizontal: 11,
     paddingVertical: 7,
   },
-  requestApproveButton: {
-    borderColor: "#7BA277",
-    backgroundColor: "#EEF4ED",
+  requestButtonText: { fontSize: 13, fontWeight: "700" },
+  managerSegmentWrap: {
+    marginHorizontal: 12,
+    marginTop: 12,
   },
-  requestRejectButton: {
-    borderColor: "#C25E6E",
-    backgroundColor: "#F9E9EC",
+  managerTypeWrap: {
+    marginHorizontal: 12,
+    marginTop: 10,
   },
-  requestApproveText: { color: "#5C7F58", fontSize: 13, fontWeight: "700" },
-  requestRejectText: { color: "#A84A5A", fontSize: 13, fontWeight: "700" },
   modalOverlay: {
     flex: 1,
     backgroundColor: "rgba(0,0,0,0.45)",
@@ -3086,7 +3096,7 @@ const styles = StyleSheet.create({
     fontWeight: "700",
     fontVariant: ["tabular-nums"],
   },
-  categoryDot: { width: 10, height: 10, borderRadius: 5, marginRight: 8 },
+  categoryBadgeCell: { marginRight: 10 },
   itemName: { flex: 1, fontSize: 15 },
   itemAction: { fontSize: 13, fontWeight: "600", marginRight: 10 },
   editorDeleteButton: {
@@ -3131,22 +3141,6 @@ const styles = StyleSheet.create({
   },
   inlineClearButtonText: { fontSize: 13, fontWeight: "600" },
   offlineNoticeText: { fontSize: 12, fontWeight: "600", marginTop: 8 },
-  colorGrid: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    gap: 10,
-    marginTop: 10,
-    marginBottom: 12,
-  },
-  colorSwatch: {
-    width: 30,
-    height: 30,
-    borderRadius: 15,
-  },
-  colorSwatchSelected: {
-    borderWidth: 3,
-    borderColor: "#fff",
-  },
   formButtons: { flexDirection: "row", gap: 10 },
   formButton: {
     flex: 1,
@@ -3166,7 +3160,11 @@ const styles = StyleSheet.create({
   chipText: { fontSize: 13, fontWeight: "600" },
   emptyText: { fontSize: 13, marginBottom: 8 },
   editorOverlay: {
-    ...StyleSheet.absoluteFillObject,
+    position: "absolute",
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
     backgroundColor: "rgba(0,0,0,0.45)",
     justifyContent: "flex-end",
   },

@@ -1,22 +1,15 @@
-import NumericInputModal from "@/components/NumericInputModal";
+import NumericInputModal, {
+  type NumericInputModalColors,
+} from "@/components/NumericInputModal";
 import { formatMoneyInputDisplay, normalizeMoneyInput } from "@/lib/moneyInput";
 import { evaluateMoneyInputForModal } from "@/lib/moneyInputEvaluation";
-
-type MoneyInputModalColors = {
-  text: string;
-  subText: string;
-  background: string;
-  card: string;
-  border: string;
-  tint: string;
-};
 
 type MoneyInputModalProps = {
   visible: boolean;
   title: string;
   value: string;
   placeholder: string;
-  colors: MoneyInputModalColors;
+  colors: NumericInputModalColors;
   allowOperators?: boolean;
   allowNegative?: boolean;
   emptyValue?: number | null;

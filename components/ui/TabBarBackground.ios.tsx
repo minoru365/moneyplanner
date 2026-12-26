@@ -1,25 +1,14 @@
-import { useBottomTabBarHeight } from '@react-navigation/bottom-tabs';
-import { BlurView } from 'expo-blur';
-import { StyleSheet } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { useAppTheme } from '@/hooks/useAppTheme';
+export default undefined;
 
-export default function BlurTabBarBackground() {
-  const { colors } = useAppTheme();
-  return (
-    <BlurView
-      // アプリ内の配色テーマ（ライト/ダーク）に追従させる
-      tint={
-        colors.mode === 'dark'
-          ? 'systemChromeMaterialDark'
-          : 'systemChromeMaterialLight'
-      }
-      intensity={100}
-      style={StyleSheet.absoluteFill}
-    />
-  );
-}
-
+/**
+ * NativeTabs（iOS 27 Liquid Glass フローティングタブバー）の下部余白を返す。
+ * iOS の NativeTabs 配下では `insets.bottom` 自体にタブバー高さが含まれるため、
+ * 固定加算すると二重計上になり下部へ不自然な空白が生じる。呼び出し側が用途別に
+ * +8（固定フッター）や +24（スクロール末尾）を加える基準値としてそのまま返す。
+ */
 export function useBottomTabOverflow() {
-  return useBottomTabBarHeight();
+  const insets = useSafeAreaInsets();
+  return insets.bottom;
 }
