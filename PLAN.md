@@ -62,6 +62,16 @@
 
 ## 開発フェーズ
 
+### 2026-12-25 iOS 27 標準寄せ UI 刷新・未使用依存削減・ローカルデモプレビュー整備
+
+- [x] `app/(tabs)/_layout.ios.tsx` を `expo-router/native-tabs`（`NativeTabs` + SF Symbols）へ移行し、Web 側 `_layout.tsx` も Liquid Glass 風フローティングタブバーで再現（詳細は [docs/decisions/ios27-native-ui-refresh.md](docs/decisions/ios27-native-ui-refresh.md)）
+- [x] 未使用のネイティブ依存 8 パッケージ（`expo-blur`・`expo-image`・`expo-web-browser`・`expo-system-ui`・`react-native-webview`・`react-native-gesture-handler`・`react-native-reanimated`・`react-native-worklets`）および未使用 `components/HapticTab.tsx` を削除
+- [x] `constants/Themes.ts` にセマンティックトークン（`onTint` / `onIncome` / `onExpense` / `onDanger`・`*Soft`・`surfaceSecondary`・`separator`・`danger`）を追加し、`lib/themes.test.ts` で全 4 テーマのコントラスト 4.5:1 以上を自動検証
+- [x] 共通 iOS 部品（`components/ui/IosPrimitives.tsx`）を導入し、記録（二重枠解消・金額ヒーロー・`pageSheet`）・履歴・集計（割合％＋構成比バー）・設定（iOS 設定風 Inset Grouped リスト化）・ヘルプ・ログイン・世帯・起動状態を全面刷新
+- [x] ローカルデモプレビュー環境（インメモリ CRUD Mock Firestore + 架空デモデータ、`npm run preview:ui`、`npm run preview:shots` 390×844 Retina 2x 自動撮影）を整備し、全 17 画面を目視確認
+- [x] ローカル検証（`tsc`・`lint`・全 393 ユニットテスト・依存テスト 9 件・Watch テスト 11 件・`expo-doctor` 20/20・iOS バンドル出力）を通過
+- [ ] EAS クラウドビルドおよび iOS 27 実機で `NativeTabs` の Liquid Glass 描画・下部余白・`pageSheet` モーダル・文字拡大表示を確認する
+
 ### 2026-12-24 iOS 27 / Xcode 27 対応（Expo SDK 58・RNFirebase v27・expo-file-system 新 API 移行）
 
 - [x] Expo SDK 54 → 58（`~58.1.5`）・React Native `0.88.2`・`@react-native-firebase/*` `^27.2.0`・`expo-iap` `^6.8.0` へ更新（詳細は [docs/decisions/expo-sdk-58-ios27-migration.md](docs/decisions/expo-sdk-58-ios27-migration.md)）

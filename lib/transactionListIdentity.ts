@@ -74,6 +74,7 @@ const COMPARED_KEY_MAP: Record<ComparedTransactionKey, true> = {
   categoryId: true,
   categoryName: true,
   categoryColor: true,
+  categoryIcon: true,
   breakdownId: true,
   breakdownName: true,
   storeId: true,

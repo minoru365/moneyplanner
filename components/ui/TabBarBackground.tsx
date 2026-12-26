@@ -1,6 +1,6 @@
-// This is a shim for web and Android where the tab bar is generally opaque.
+// Web / Android フォールバック用のフローティングタブバー下部余白。
 export default undefined;
 
 export function useBottomTabOverflow() {
-  return 0;
+  return 88;
 }

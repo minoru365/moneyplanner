@@ -1,3 +1,4 @@
+import { getCardShadow } from "@/components/ui/IosPrimitives";
 import { useAppTheme } from "@/hooks/useAppTheme";
 import { signInWithApple } from "@/lib/auth";
 import * as AppleAuthentication from "expo-apple-authentication";
@@ -34,15 +35,21 @@ export default function AuthScreen() {
     <View style={[styles.container, { backgroundColor: colors.background }]}>
       <View style={styles.brandArea}>
         <View style={styles.brandBlock}>
-          <Image
-            source={appIcon}
-            style={styles.appIcon}
-            accessibilityLabel="NANBO"
-          />
+          <View style={[styles.iconWrap, getCardShadow(colors)]}>
+            <Image
+              source={appIcon}
+              style={styles.appIcon}
+              accessibilityLabel="NANBO"
+            />
+          </View>
           <Text style={[styles.appName, { color: colors.text }]}>NANBO</Text>
-          <Text style={[styles.subtitle, { color: colors.subText }]}>みんなの家計簿</Text>
+          <Text style={[styles.subtitle, { color: colors.subText }]}>
+            みんなの家計簿
+          </Text>
         </View>
-        <View style={[styles.divider, { backgroundColor: colors.border }]} />
+        <View
+          style={[styles.divider, { backgroundColor: colors.separator }]}
+        />
       </View>
 
       <View style={styles.actionArea}>
@@ -91,15 +98,19 @@ const styles = StyleSheet.create({
   brandBlock: {
     alignItems: "center",
   },
+  iconWrap: {
+    borderRadius: 24,
+    marginBottom: 24,
+  },
   appIcon: {
     width: 104,
     height: 104,
     borderRadius: 24,
-    marginBottom: 24,
   },
   appName: {
-    fontSize: 30,
+    fontSize: 32,
     fontWeight: "700",
+    letterSpacing: -0.5,
   },
   subtitle: {
     fontSize: 15,

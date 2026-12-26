@@ -72,3 +72,28 @@ test("build empty drafts for breakdown/account start blank", () => {
   assert.deepEqual(buildEmptyBreakdownEditorDraft(), { name: "" });
   assert.deepEqual(buildEmptyAccountEditorDraft(), { name: "", balance: "" });
 });
+
+test("buildCategoryEditorDraft preserves explicit icon including empty dot-only", () => {
+  assert.deepEqual(
+    buildCategoryEditorDraft({
+      id: "category-2",
+      name: "外食",
+      type: "expense",
+      color: "#D18D62",
+      icon: "cup.and.saucer.fill",
+      isDefault: false,
+    }),
+    { name: "外食", color: "#D18D62", icon: "cup.and.saucer.fill" },
+  );
+  assert.deepEqual(
+    buildCategoryEditorDraft({
+      id: "category-3",
+      name: "食費",
+      type: "expense",
+      color: "#C96B7B",
+      icon: "",
+      isDefault: false,
+    }),
+    { name: "食費", color: "#C96B7B", icon: "" },
+  );
+});

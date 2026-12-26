@@ -1,10 +1,15 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { defaultThemeId, isThemeId, THEME_IDS, THEMES } from "../constants/Themes";
 import {
-    parseThemePreference,
-    serializeThemePreference,
+  defaultThemeId,
+  isThemeId,
+  THEME_IDS,
+  THEMES,
+} from "../constants/Themes";
+import {
+  parseThemePreference,
+  serializeThemePreference,
 } from "./themePreferenceFormat";
 
 function luminance(hex: string): number {
@@ -23,16 +28,16 @@ function contrastRatio(a: string, b: string): number {
   return (hi + 0.05) / (lo + 0.05);
 }
 
-test("all themes meet contrast requirements", () => {
+test("all themes meet contrast requirements across light and dark modes", () => {
   for (const theme of Object.values(THEMES)) {
     for (const surface of [theme.background, theme.card]) {
       assert.ok(
         contrastRatio(theme.text, surface) >= 7,
-        `${theme.id}: text on ${surface}`,
+        `${theme.id}: text on ${surface} (${contrastRatio(theme.text, surface).toFixed(2)})`,
       );
       assert.ok(
         contrastRatio(theme.subText, surface) >= 4.5,
-        `${theme.id}: subText on ${surface}`,
+        `${theme.id}: subText on ${surface} (${contrastRatio(theme.subText, surface).toFixed(2)})`,
       );
       for (const accent of [
         theme.tint,
@@ -41,21 +46,56 @@ test("all themes meet contrast requirements", () => {
         theme.warning,
         theme.exceeded,
         theme.safe,
+        theme.danger,
       ]) {
         assert.ok(
           contrastRatio(accent, surface) >= 3.5,
-          `${theme.id}: accent ${accent} on ${surface}`,
+          `${theme.id}: accent ${accent} on ${surface} (${contrastRatio(accent, surface).toFixed(2)})`,
         );
       }
     }
-    // ボタン上の白文字（tint/income/expense背景）
-    if (theme.mode === "light") {
-      for (const buttonBg of [theme.tint, theme.income, theme.expense]) {
-        assert.ok(
-          contrastRatio("#FFFFFF", buttonBg) >= 3,
-          `${theme.id}: white text on ${buttonBg}`,
-        );
-      }
+
+    // セカンダリ面上の本文・補助文
+    assert.ok(
+      contrastRatio(theme.text, theme.surfaceSecondary) >= 6,
+      `${theme.id}: text on surfaceSecondary`,
+    );
+    assert.ok(
+      contrastRatio(theme.subText, theme.surfaceSecondary) >= 4.5,
+      `${theme.id}: subText on surfaceSecondary (${contrastRatio(theme.subText, theme.surfaceSecondary).toFixed(2)})`,
+    );
+
+    // ボタン・アクティブ要素上の文字（ライト/ダーク双方で 4.5:1 以上を保証）
+    const buttonPairs: [string, string, string][] = [
+      ["onTint/tint", theme.onTint, theme.tint],
+      ["onIncome/income", theme.onIncome, theme.income],
+      ["onExpense/expense", theme.onExpense, theme.expense],
+      ["onDanger/danger", theme.onDanger, theme.danger],
+    ];
+    for (const [label, fg, bg] of buttonPairs) {
+      const ratio = contrastRatio(fg, bg);
+      assert.ok(
+        ratio >= 4.5,
+        `${theme.id}: ${label} contrast ${ratio.toFixed(2)} < 4.5`,
+      );
+    }
+
+    // ソフト背景上のアクセント文字（バッジ・警告表示など）
+    const softPairs: [string, string, string][] = [
+      ["tint/tintSoft", theme.tint, theme.tintSoft],
+      ["income/incomeSoft", theme.income, theme.incomeSoft],
+      ["expense/expenseSoft", theme.expense, theme.expenseSoft],
+      ["warning/warningSoft", theme.warning, theme.warningSoft],
+      ["exceeded/exceededSoft", theme.exceeded, theme.exceededSoft],
+      ["safe/safeSoft", theme.safe, theme.safeSoft],
+      ["danger/dangerSoft", theme.danger, theme.dangerSoft],
+    ];
+    for (const [label, fg, bg] of softPairs) {
+      const ratio = contrastRatio(fg, bg);
+      assert.ok(
+        ratio >= 3.8,
+        `${theme.id}: ${label} contrast ${ratio.toFixed(2)} < 3.8`,
+      );
     }
   }
 });

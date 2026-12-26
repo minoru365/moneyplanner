@@ -346,7 +346,9 @@ export default function HouseholdScreen() {
           style={[styles.button, { backgroundColor: colors.tint }]}
           onPress={handleContinue}
         >
-          <Text style={styles.buttonText}>はじめる</Text>
+          <Text style={[styles.buttonText, { color: colors.onTint }]}>
+            はじめる
+          </Text>
         </Pressable>
       </View>
     );
@@ -441,7 +443,9 @@ export default function HouseholdScreen() {
               style={[styles.button, { backgroundColor: colors.tint }]}
               onPress={handleJoin}
             >
-              <Text style={styles.buttonText}>参加する</Text>
+              <Text style={[styles.buttonText, { color: colors.onTint }]}>
+                参加する
+              </Text>
             </Pressable>
             <Pressable
               onPress={() => setMode("choose")}
@@ -498,7 +502,9 @@ export default function HouseholdScreen() {
             style={[styles.button, { backgroundColor: colors.tint }]}
             onPress={handleCreate}
           >
-            <Text style={styles.buttonText}>新しい世帯を作成</Text>
+            <Text style={[styles.buttonText, { color: colors.onTint }]}>
+              新しい世帯を作成
+            </Text>
           </Pressable>
           <Pressable
             style={[styles.outlineButton, { borderColor: colors.tint }]}
@@ -515,7 +521,7 @@ export default function HouseholdScreen() {
               </Text>
             </Pressable>
             <Pressable onPress={handleDeleteAccount} style={styles.linkButton}>
-              <Text style={[styles.linkText, styles.dangerLinkText]}>
+              <Text style={[styles.linkText, { color: colors.danger }]}>
                 アカウントを削除
               </Text>
             </Pressable>
@@ -600,21 +606,20 @@ const styles = StyleSheet.create({
   button: {
     width: 280,
     height: 52,
-    borderRadius: 12,
+    borderRadius: 14,
     justifyContent: "center",
     alignItems: "center",
     marginTop: 16,
   },
   buttonText: {
-    color: "#FFFFFF",
     fontSize: 17,
-    fontWeight: "600",
+    fontWeight: "700",
   },
   outlineButton: {
     width: 280,
     height: 52,
-    borderRadius: 12,
-    borderWidth: 2,
+    borderRadius: 14,
+    borderWidth: 1.5,
     justifyContent: "center",
     alignItems: "center",
     marginTop: 12,
@@ -634,9 +639,5 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     gap: 24,
     marginTop: 16,
-  },
-  dangerLinkText: {
-    // 全テーマ（明/暗の背景）でアクセント視認基準 3.5:1 を満たす赤
-    color: "#D9534F",
   },
 });

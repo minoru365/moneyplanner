@@ -1,25 +1,12 @@
-import { useBottomTabBarHeight } from 'expo-router/tabs';
-import { BlurView } from 'expo-blur';
-import { StyleSheet } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { useAppTheme } from '@/hooks/useAppTheme';
+export default undefined;
 
-export default function BlurTabBarBackground() {
-  const { colors } = useAppTheme();
-  return (
-    <BlurView
-      // アプリ内の配色テーマ（ライト/ダーク）に追従させる
-      tint={
-        colors.mode === 'dark'
-          ? 'systemChromeMaterialDark'
-          : 'systemChromeMaterialLight'
-      }
-      intensity={100}
-      style={StyleSheet.absoluteFill}
-    />
-  );
-}
-
+/**
+ * NativeTabs（iOS 27 Liquid Glass フローティングタブバー）の下部余白を返す。
+ * 固定フッター（保存ボタン・一括選択バー等）やスクロール末尾がタブバーと重ならないための基準値。
+ */
 export function useBottomTabOverflow() {
-  return useBottomTabBarHeight();
+  const insets = useSafeAreaInsets();
+  return insets.bottom + 76;
 }

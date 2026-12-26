@@ -1,19 +1,22 @@
 import React from "react";
-import { Modal, StyleSheet, Text, TouchableOpacity, View } from "react-native";
+import {
+  Modal,
+  StyleSheet,
+  Text,
+  TouchableOpacity,
+  View,
+} from "react-native";
 
+import { IconSymbol } from "@/components/ui/IconSymbol";
+import type { AppTheme } from "@/constants/Themes";
 import { shiftYearMonth } from "@/lib/monthPicker";
-
-type MonthPickerColors = {
-  text: string;
-  subText: string;
-  card: string;
-  border: string;
-  tint: string;
-};
 
 type MonthPickerModalProps = {
   visible: boolean;
-  colors: MonthPickerColors;
+  colors: Pick<
+    AppTheme,
+    "text" | "subText" | "card" | "border" | "tint" | "onTint" | "surfaceSecondary" | "separator"
+  >;
   year: number;
   month: number;
   title: string;
@@ -80,29 +83,59 @@ export default function MonthPickerModal({
             { backgroundColor: colors.card, borderColor: colors.border },
           ]}
         >
-          <View style={[styles.header, { borderBottomColor: colors.border }]}>
-            <TouchableOpacity onPress={selectToday}>
+          <View style={styles.grabberRow}>
+            <View
+              style={[styles.grabber, { backgroundColor: colors.border }]}
+            />
+          </View>
+
+          <View
+            style={[styles.header, { borderBottomColor: colors.separator }]}
+          >
+            <TouchableOpacity onPress={selectToday} style={styles.headerBtn}>
               <Text style={[styles.headerAction, { color: colors.tint }]}>
-                今日
+                今月
               </Text>
             </TouchableOpacity>
             <Text style={[styles.title, { color: colors.text }]}>{title}</Text>
-            <TouchableOpacity onPress={onClose}>
-              <Text style={[styles.headerAction, { color: colors.tint }]}>
+            <TouchableOpacity onPress={onClose} style={styles.headerBtn}>
+              <Text
+                style={[
+                  styles.headerAction,
+                  styles.headerDone,
+                  { color: colors.tint },
+                ]}
+              >
                 完了
               </Text>
             </TouchableOpacity>
           </View>
 
           <View style={styles.yearRow}>
-            <TouchableOpacity onPress={prevYear} style={styles.yearButton}>
-              <Text style={[styles.yearArrow, { color: colors.tint }]}>‹</Text>
+            <TouchableOpacity
+              onPress={prevYear}
+              style={[
+                styles.yearButton,
+                { backgroundColor: colors.surfaceSecondary },
+              ]}
+              accessibilityRole="button"
+              accessibilityLabel="前年"
+            >
+              <IconSymbol name="chevron.left" size={18} color={colors.tint} />
             </TouchableOpacity>
             <Text style={[styles.yearLabel, { color: colors.text }]}>
               {year}年
             </Text>
-            <TouchableOpacity onPress={nextYear} style={styles.yearButton}>
-              <Text style={[styles.yearArrow, { color: colors.tint }]}>›</Text>
+            <TouchableOpacity
+              onPress={nextYear}
+              style={[
+                styles.yearButton,
+                { backgroundColor: colors.surfaceSecondary },
+              ]}
+              accessibilityRole="button"
+              accessibilityLabel="翌年"
+            >
+              <IconSymbol name="chevron.right" size={18} color={colors.tint} />
             </TouchableOpacity>
           </View>
 
@@ -113,13 +146,13 @@ export default function MonthPickerModal({
               return (
                 <TouchableOpacity
                   key={label}
+                  activeOpacity={0.75}
                   style={[
                     styles.monthButton,
                     {
-                      borderColor: isSelected ? colors.tint : colors.border,
                       backgroundColor: isSelected
-                        ? colors.tint + "18"
-                        : colors.card,
+                        ? colors.tint
+                        : colors.surfaceSecondary,
                     },
                   ]}
                   onPress={() => selectMonth(nextMonth)}
@@ -127,7 +160,8 @@ export default function MonthPickerModal({
                   <Text
                     style={[
                       styles.monthText,
-                      { color: isSelected ? colors.tint : colors.text },
+                      { color: isSelected ? colors.onTint : colors.text },
+                      isSelected && styles.monthTextSelected,
                     ]}
                   >
                     {label}
@@ -149,20 +183,32 @@ const styles = StyleSheet.create({
     backgroundColor: "rgba(0,0,0,0.4)",
   },
   sheet: {
-    borderTopLeftRadius: 18,
-    borderTopRightRadius: 18,
-    borderWidth: 1,
-    paddingBottom: 20,
+    borderTopLeftRadius: 24,
+    borderTopRightRadius: 24,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    paddingBottom: 28,
+  },
+  grabberRow: {
+    alignItems: "center",
+    paddingTop: 8,
+    paddingBottom: 2,
+  },
+  grabber: {
+    width: 36,
+    height: 4,
+    borderRadius: 2,
   },
   header: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
     paddingHorizontal: 16,
-    paddingVertical: 14,
+    paddingVertical: 12,
     borderBottomWidth: StyleSheet.hairlineWidth,
   },
-  headerAction: { fontSize: 16, fontWeight: "700" },
+  headerBtn: { minWidth: 56, paddingVertical: 4 },
+  headerAction: { fontSize: 16, fontWeight: "600" },
+  headerDone: { textAlign: "right", fontWeight: "700" },
   title: { fontSize: 16, fontWeight: "700" },
   yearRow: {
     flexDirection: "row",
@@ -170,30 +216,33 @@ const styles = StyleSheet.create({
     justifyContent: "space-between",
     paddingHorizontal: 20,
     paddingTop: 16,
-    paddingBottom: 12,
+    paddingBottom: 14,
   },
   yearButton: {
-    width: 40,
-    height: 40,
+    width: 44,
+    height: 44,
     alignItems: "center",
     justifyContent: "center",
-    borderRadius: 20,
+    borderRadius: 22,
   },
-  yearArrow: { fontSize: 28, fontWeight: "400" },
-  yearLabel: { fontSize: 18, fontWeight: "700" },
+  yearLabel: {
+    fontSize: 19,
+    fontWeight: "700",
+    fontVariant: ["tabular-nums"],
+  },
   monthGrid: {
     flexDirection: "row",
     flexWrap: "wrap",
-    paddingHorizontal: 12,
+    paddingHorizontal: 14,
     gap: 8,
   },
   monthButton: {
     width: "31.5%",
-    borderWidth: 1,
+    minHeight: 46,
     borderRadius: 12,
-    paddingVertical: 12,
     alignItems: "center",
     justifyContent: "center",
   },
   monthText: { fontSize: 15, fontWeight: "600" },
+  monthTextSelected: { fontWeight: "700" },
 });

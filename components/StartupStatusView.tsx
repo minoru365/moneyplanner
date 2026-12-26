@@ -7,6 +7,8 @@ import {
   View,
 } from "react-native";
 
+import { IconSymbol } from "@/components/ui/IconSymbol";
+import { getCardShadow } from "@/components/ui/IosPrimitives";
 import { useAppTheme } from "@/hooks/useAppTheme";
 import { getStartupStatusCopy } from "@/lib/startupFlow";
 
@@ -26,16 +28,25 @@ export default function StartupStatusView({
   return (
     <View style={[styles.container, { backgroundColor: colors.background }]}>
       <View style={styles.content}>
-        {!isError ? (
+        {isError ? (
+          <View
+            style={[
+              styles.iconCircle,
+              { backgroundColor: colors.dangerSoft },
+            ]}
+          >
+            <IconSymbol name="wifi.slash" size={28} color={colors.danger} />
+          </View>
+        ) : (
           <ActivityIndicator
             size="large"
             color={colors.tint}
             style={styles.spinner}
           />
-        ) : null}
+        )}
 
         <Text style={[styles.title, { color: colors.text }]}>{copy.title}</Text>
-        <Text style={[styles.message, { color: colors.text }]}>
+        <Text style={[styles.message, { color: colors.subText }]}>
           {copy.message}
         </Text>
 
@@ -46,6 +57,7 @@ export default function StartupStatusView({
               backgroundColor: colors.card,
               borderColor: colors.border,
             },
+            getCardShadow(colors),
           ]}
         >
           <Text style={[styles.hintText, { color: colors.subText }]}>
@@ -57,9 +69,15 @@ export default function StartupStatusView({
           <Pressable
             accessibilityRole="button"
             onPress={onRetry}
-            style={[styles.retryButton, { backgroundColor: colors.tint }]}
+            style={({ pressed }) => [
+              styles.retryButton,
+              { backgroundColor: colors.tint },
+              pressed && styles.retryButtonPressed,
+            ]}
           >
-            <Text style={styles.retryButtonText}>再試行</Text>
+            <Text style={[styles.retryButtonText, { color: colors.onTint }]}>
+              再試行
+            </Text>
           </Pressable>
         ) : null}
       </View>
@@ -79,27 +97,36 @@ const styles = StyleSheet.create({
     maxWidth: 340,
     width: "100%",
   },
-  spinner: {
+  iconCircle: {
+    width: 60,
+    height: 60,
+    borderRadius: 30,
+    alignItems: "center",
+    justifyContent: "center",
     marginBottom: 18,
   },
+  spinner: {
+    marginBottom: 20,
+  },
   title: {
-    fontSize: 18,
+    fontSize: 20,
     fontWeight: "700",
     marginBottom: 8,
     textAlign: "center",
+    letterSpacing: -0.3,
   },
   message: {
-    fontSize: 14,
-    lineHeight: 21,
-    marginBottom: 16,
+    fontSize: 15,
+    lineHeight: 22,
+    marginBottom: 18,
     textAlign: "center",
   },
   hintBox: {
-    borderRadius: 12,
-    borderWidth: 1,
-    marginBottom: 20,
+    borderRadius: 16,
+    borderWidth: StyleSheet.hairlineWidth,
+    marginBottom: 22,
     paddingHorizontal: 16,
-    paddingVertical: 12,
+    paddingVertical: 14,
     width: "100%",
   },
   hintText: {
@@ -108,14 +135,18 @@ const styles = StyleSheet.create({
     textAlign: "center",
   },
   retryButton: {
-    borderRadius: 10,
-    minWidth: 140,
-    paddingHorizontal: 24,
-    paddingVertical: 12,
+    borderRadius: 14,
+    minHeight: 48,
+    minWidth: 168,
+    paddingHorizontal: 28,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  retryButtonPressed: {
+    opacity: 0.85,
   },
   retryButtonText: {
-    color: "#FFFFFF",
-    fontSize: 15,
+    fontSize: 16,
     fontWeight: "700",
     textAlign: "center",
   },

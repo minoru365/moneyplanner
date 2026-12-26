@@ -10,7 +10,6 @@ import {
 import { StatusBar } from "expo-status-bar";
 import { useEffect, useRef, useState } from "react";
 import { StyleSheet, View } from "react-native";
-import "react-native-reanimated";
 
 import StartupStatusView from "@/components/StartupStatusView";
 import { AppThemeProvider, useAppTheme } from "@/hooks/useAppTheme";

@@ -26,7 +26,7 @@ const WEB_PREVIEW_MOCKS = {
   ),
   "expo-apple-authentication": path.resolve(
     __dirname,
-    "scripts/ui-preview-web/mocks/emptyModule.js",
+    "scripts/ui-preview-web/mocks/appleAuth.js",
   ),
   "expo-camera": path.resolve(
     __dirname,
@@ -43,6 +43,20 @@ const defaultResolveRequest = config.resolver.resolveRequest;
 config.resolver.resolveRequest = (context, moduleName, platform) => {
   // iOS / Android のネイティブビルドには一切影響させない。
   // Web プレビュー（UI見た目確認専用）のときだけネイティブ境界をモックへ差し替える。
+  if (
+    platform === "web" &&
+    (moduleName === "react-native-web/dist/exports/Alert" ||
+      moduleName === "react-native-web/dist/exports/Alert/index" ||
+      moduleName === "react-native-web/dist/exports/Alert/index.js" ||
+      moduleName === "react-native-web/dist/cjs/exports/Alert" ||
+      (moduleName === "./exports/Alert" &&
+        context.originModulePath.includes("react-native-web")))
+  ) {
+    return {
+      filePath: path.resolve(__dirname, "scripts/ui-preview-web/mocks/alert.js"),
+      type: "sourceFile",
+    };
+  }
   if (platform === "web" && Object.prototype.hasOwnProperty.call(WEB_PREVIEW_MOCKS, moduleName)) {
     return {
       filePath: WEB_PREVIEW_MOCKS[moduleName],
