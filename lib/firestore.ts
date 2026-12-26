@@ -1,3 +1,4 @@
+import { createPointFields, pointUpdate, readPoints } from "./transactionPoints";
 import {
     addDoc,
     collection,
@@ -162,6 +163,8 @@ export interface BudgetStatus {
 }
 
 export interface Transaction {
+  /** 使用ポイント。金額、残高、予算には加算しない。旧データでは未設定。 */
+  points?: number;
   id: string;
   date: string;
   amount: number;
@@ -549,6 +552,7 @@ export function mapTransaction(id: string, data: DocumentData): Transaction {
     id,
     date: data.date,
     amount: data.amount,
+    points: readPoints(data.type, data.points),
     type: data.type as TransactionType,
     accountId: data.accountId ?? null,
     accountName: data.accountNameSnapshot || DEFAULT_ACCOUNT_NAME,
@@ -1389,6 +1393,7 @@ export async function addTransaction(
   breakdownId?: string | null,
   storeId?: string | null,
   metadataInput?: TransactionWriteMetadataInput,
+  points = 0,
 ): Promise<string> {
   const hDoc = await householdDoc();
 
@@ -1417,6 +1422,7 @@ export async function addTransaction(
   batch.set(txRef, {
     date,
     amount,
+    ...createPointFields(type, points),
     type,
     accountId,
     categoryId,
@@ -1636,6 +1642,7 @@ export function watchExpenseSession(uid: string, householdId: string, live: () =
 }
 
 export type ImportTransactionRow = {
+  points?: number;
   date: string;
   amount: number;
   type: TransactionType;
@@ -1654,6 +1661,8 @@ export async function importTransactions(
   rows: ImportTransactionRow[],
   onProgress?: (done: number, total: number) => void,
 ): Promise<number> {
+  // 最初のバッチを送る前に全行を検証する。
+  const pointFields = rows.map(row => createPointFields(row.type, row.points));
   const hDoc = await householdDoc();
   const uid = getCurrentUser()?.uid ?? "";
   const BATCH_LIMIT = 450;
@@ -1663,11 +1672,12 @@ export async function importTransactions(
   for (let start = 0; start < rows.length; start += BATCH_LIMIT) {
     const chunk = rows.slice(start, start + BATCH_LIMIT);
     const batch = writeBatch(getFirestore());
-    for (const row of chunk) {
+    for (const [offset, row] of chunk.entries()) {
       const metadata = buildTransactionWriteMetadata(row.metadata);
       batch.set(doc(collection(hDoc, "transactions")), {
         date: row.date,
         amount: row.amount,
+        ...pointFields[start + offset],
         type: row.type,
         accountId: row.accountId,
         categoryId: row.categoryId,
@@ -1705,6 +1715,7 @@ export async function updateTransactionFromPrevious(
   breakdownId?: string | null,
   storeId?: string | null,
   metadataInput?: TransactionWriteMetadataInput,
+  points?: number,
 ): Promise<void> {
   const hDoc = await householdDoc();
   const metadata = metadataInput
@@ -1730,6 +1741,7 @@ export async function updateTransactionFromPrevious(
   batch.update(doc(collection(hDoc, "transactions"), previous.id), {
     date,
     amount,
+    ...pointUpdate(type, points, previous.type),
     type,
     accountId,
     categoryId,

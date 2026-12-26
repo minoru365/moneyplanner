@@ -22,7 +22,7 @@ type BuildHistoryDrilldownInput = {
   type: HistorySearchType;
   categoryName: string;
   year: number;
-  month: number;
+  month?: number;
 };
 
 function pad2(value: number): string {
@@ -39,14 +39,14 @@ export function buildHistoryDrilldownParams({
   year,
   month,
 }: BuildHistoryDrilldownInput): HistoryDrilldownParams {
-  const lastDay = new Date(year, month, 0).getDate();
-  const monthLabel = pad2(month);
+  const lastMonth = month ?? 12;
+  const lastDay = new Date(year, lastMonth, 0).getDate();
 
   return {
     historyType: type,
     categoryName,
-    fromDate: `${year}-${monthLabel}-01`,
-    toDate: `${year}-${monthLabel}-${pad2(lastDay)}`,
+    fromDate: `${year}-${pad2(month ?? 1)}-01`,
+    toDate: `${year}-${pad2(lastMonth)}-${pad2(lastDay)}`,
     expandSearch: "0",
   };
 }
@@ -59,7 +59,14 @@ export function parseHistoryDrilldownParams(params: {
   expandSearch?: ParamValue;
 }): ParsedHistoryDrilldown | null {
   const type = firstParam(params.historyType);
-  if (type !== "income" && type !== "expense") return null;
+  if (type !== "income" && type !== "expense" && type !== "all") return null;
+  if (
+    type === "all" &&
+    (!firstParam(params.fromDate) ||
+      !firstParam(params.toDate) ||
+      firstParam(params.categoryName))
+  )
+    return null;
 
   return {
     type,

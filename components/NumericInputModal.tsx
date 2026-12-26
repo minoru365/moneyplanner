@@ -41,6 +41,10 @@ type NumericInputModalProps = {
   onEvaluate?: () => void;
   onCancel: () => void;
   onConfirm: () => void;
+  pointsMode?: boolean;
+  onDismiss?: () => void;
+  switchField?: () => void;
+  onMemo?: () => void;
   useNativeModal?: boolean;
 };
 
@@ -79,12 +83,21 @@ export default function NumericInputModal({
   allowOperators = false,
   allowNegative = false,
   onChange,
+  pointsMode = false,
+  switchField,
+  onMemo,
   onEvaluate,
+  onDismiss,
   onCancel,
   onConfirm,
   useNativeModal = true,
 }: NumericInputModalProps) {
-  const rows = allowOperators ? OPERATOR_ROWS : DIGIT_ROWS;
+  const points = pointsMode;
+  const rows = allowOperators
+    ? OPERATOR_ROWS
+    : points
+      ? OPERATOR_ROWS.map((row) => row.slice(0, 3))
+      : DIGIT_ROWS;
   const surfaceBg = colors.surfaceSecondary ?? colors.background;
   const separatorColor = colors.separator ?? colors.border;
   const onTintColor = colors.onTint ?? "#FFFFFF";
@@ -183,20 +196,57 @@ export default function NumericInputModal({
           ))}
         </View>
 
-        {onEvaluate ? (
-          <TouchableOpacity
-            activeOpacity={0.85}
-            style={[styles.evaluateButton, { backgroundColor: colors.tint }]}
-            onPress={() => {
-              playKeyFeedback();
-              onEvaluate();
-            }}
-          >
-            <Text style={[styles.evaluateButtonText, { color: onTintColor }]}>
-              計算して確定
-            </Text>
-          </TouchableOpacity>
-        ) : null}
+        <View style={{ flexDirection: "row", gap: 8, paddingHorizontal: 14 }}>
+          {onMemo && (
+            <TouchableOpacity
+              onPress={onMemo}
+              style={{
+                justifyContent: "center",
+                paddingHorizontal: 6,
+                marginBottom: 10,
+              }}
+            >
+              <Text style={{ color: colors.tint, fontWeight: "700" }}>
+                メモへ
+              </Text>
+            </TouchableOpacity>
+          )}
+          {switchField && (
+            <TouchableOpacity
+              onPress={switchField}
+              style={[
+                styles.evaluateButton,
+                {
+                  backgroundColor: surfaceBg,
+                  marginHorizontal: 0,
+                  paddingHorizontal: 12,
+                },
+              ]}
+            >
+              <Text style={{ color: colors.tint, fontWeight: "700" }}>
+                {points ? "金額へ" : "ポイントへ"}
+              </Text>
+            </TouchableOpacity>
+          )}
+          {onEvaluate || points ? (
+            <TouchableOpacity
+              activeOpacity={0.85}
+              style={[
+                styles.evaluateButton,
+                { backgroundColor: colors.tint, flex: 1, marginHorizontal: 0 },
+              ]}
+              onPress={() => {
+                playKeyFeedback();
+                if (points) onConfirm();
+                else onEvaluate?.();
+              }}
+            >
+              <Text style={[styles.evaluateButtonText, { color: onTintColor }]}>
+                {points ? "確定" : "計算して確定"}
+              </Text>
+            </TouchableOpacity>
+          ) : null}
+        </View>
       </SafeAreaView>
     </View>
   ) : null;
@@ -211,6 +261,7 @@ export default function NumericInputModal({
       animationType="slide"
       transparent
       onRequestClose={onCancel}
+      onDismiss={onDismiss}
     >
       {content}
     </Modal>

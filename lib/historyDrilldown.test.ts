@@ -6,6 +6,24 @@ import {
     parseHistoryDrilldownParams,
 } from "./historyDrilldown";
 
+test("年間と月別の収支は期間内の両種別を検索する", () => {
+  for (const month of [undefined, 2, 12]) {
+    const params = buildHistoryDrilldownParams({
+      year: 2024,
+      month,
+      type: "all",
+      categoryName: "",
+    });
+    const result = parseHistoryDrilldownParams(params);
+    assert.equal(result?.type, "all");
+    assert.equal(
+      result?.fromDate,
+      month === 2 ? "2024-02-01" : month ? "2024-12-01" : "2024-01-01",
+    );
+    assert.equal(result?.toDate, month === 2 ? "2024-02-29" : "2024-12-31");
+  }
+});
+
 test("buildHistoryDrilldownParams creates monthly category search params", () => {
   assert.deepEqual(
     buildHistoryDrilldownParams({

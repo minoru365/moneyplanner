@@ -4,6 +4,8 @@
 
 ## 一覧
 
+- [使用ポイントと旧版互換](transaction-points.md)
+
 - [Apple Watchの支出保存と再送](watch-expense.md)
 
 - [Cloud Firestore移行](firestore-migration.md)

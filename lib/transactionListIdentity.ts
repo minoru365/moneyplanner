@@ -68,6 +68,7 @@ const COMPARED_KEY_MAP: Record<ComparedTransactionKey, true> = {
   id: true,
   date: true,
   amount: true,
+  points: true,
   type: true,
   accountId: true,
   accountName: true,

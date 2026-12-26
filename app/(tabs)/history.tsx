@@ -1,3 +1,5 @@
+import { accountDotColor } from "@/lib/historyDisplayPreferenceFormat";
+import { sumPoints } from "@/lib/transactionPoints";
 import DateTimePicker from "@react-native-community/datetimepicker";
 import { useFocusEffect, useLocalSearchParams } from "expo-router";
 import React, {
@@ -133,8 +135,7 @@ function formatDate(date: Date): string {
 }
 
 function displayDate(dateStr: string): string {
-  const { y, m, d } = parseYMD(dateStr);
-  return `${y}年${m}月${d}日`;
+  return dateStr.replace(/-/g, "/");
 }
 
 function toLocalDate(dateStr: string): Date {
@@ -154,6 +155,7 @@ export default function HistoryScreen() {
     toDate?: string;
     expandSearch?: string;
     drilldownAt?: string;
+    pointsOnly?: string;
   }>();
   const {
     historyType,
@@ -166,7 +168,8 @@ export default function HistoryScreen() {
 
   const now = new Date();
   const todayDate = formatDate(now);
-  const { showFutureTransactions } = useHistoryDisplayPreference();
+  const { showFutureTransactions, accountDisplay } =
+    useHistoryDisplayPreference();
   const [viewMode, setViewMode] = useState<ViewMode>("list");
   const [year, setYear] = useState(now.getFullYear());
   const [month, setMonth] = useState(now.getMonth() + 1);
@@ -184,6 +187,7 @@ export default function HistoryScreen() {
   const [editAccountId, setEditAccountId] = useState<string | null>(null);
   const [editCategoryId, setEditCategoryId] = useState<string | null>(null);
   const [editBreakdownId, setEditBreakdownId] = useState<string | null>(null);
+  const [editPoints, setEditPoints] = useState(0);
   const [editMemo, setEditMemo] = useState("");
   const [editStoreName, setEditStoreName] = useState("");
   const [editCategories, setEditCategories] = useState<Category[]>([]);
@@ -235,6 +239,7 @@ export default function HistoryScreen() {
   const [searchDatePickerTarget, setSearchDatePickerTarget] =
     useState<HistorySearchDateTarget | null>(null);
   const [isHistorySearchExpanded, setIsHistorySearchExpanded] = useState(false);
+  const [pointsOnly, setPointsOnly] = useState(false);
 
   const appliedHistorySearchCriteria = useMemo(
     () => ({
@@ -333,10 +338,15 @@ export default function HistoryScreen() {
     today: todayDate,
   });
 
-  const searchedListTransactions = useMemo(
-    () => filterHistoryTransactions(listTransactions, appliedHistorySearchCriteria),
-    [appliedHistorySearchCriteria, listTransactions],
-  );
+  const searchedListTransactions = useMemo(() => {
+    const rows = filterHistoryTransactions(
+      listTransactions,
+      appliedHistorySearchCriteria,
+    );
+    return pointsOnly
+      ? rows.filter((t) => t.type === "expense" && (t.points ?? 0) > 0)
+      : rows;
+  }, [appliedHistorySearchCriteria, listTransactions, pointsOnly]);
 
   const filteredListTransactions = useMemo(() => {
     const filtered = filterTransactionsUpToDate(
@@ -396,6 +406,16 @@ export default function HistoryScreen() {
   const accountOptions = useMemo(
     () => [...accountSubscription.data],
     [accountSubscription.data],
+  );
+  const accountColors = useMemo(
+    () =>
+      new Map(
+        accountOptions
+          .map((a) => a.id)
+          .sort()
+          .map((id, i) => [id, accountDotColor(i)]),
+      ),
+    [accountOptions],
   );
   const categoryOptions = useMemo(
     () => buildRecordCategoryOptions(categorySubscription.data),
@@ -579,6 +599,9 @@ export default function HistoryScreen() {
     });
     if (!parsed) return;
 
+    setPointsOnly(
+      historyParams.pointsOnly === "1" && parsed.type === "expense",
+    );
     setViewMode("list");
     setHistorySearchType(parsed.type);
     setHistorySearchCategoryName(parsed.categoryName);
@@ -601,6 +624,7 @@ export default function HistoryScreen() {
     clearCalendarSelection();
   }, [
     drilldownAt,
+    historyParams.pointsOnly,
     drilldownCategoryName,
     drilldownFromDate,
     drilldownToDate,
@@ -609,6 +633,7 @@ export default function HistoryScreen() {
   ]);
 
   const clearHistorySearchConditions = () => {
+    setPointsOnly(false);
     setHistorySearchType("all");
     setHistorySearchCategoryName("");
     setHistorySearchBreakdownName("");
@@ -630,6 +655,7 @@ export default function HistoryScreen() {
   };
 
   const applyHistorySearchConditions = () => {
+    if (historySearchType !== "expense") setPointsOnly(false);
     setAppliedHistorySearchType(historySearchType);
     setAppliedHistorySearchCategoryName(historySearchCategoryName);
     setAppliedHistorySearchBreakdownName(historySearchBreakdownName);
@@ -876,6 +902,7 @@ export default function HistoryScreen() {
                   : "") ?? tx.breakdownName,
               storeName: tx.storeName,
             },
+            tx.points ?? 0,
           ),
           WRITE_ACK_TIMEOUT_MS,
         );
@@ -984,6 +1011,7 @@ export default function HistoryScreen() {
             null),
     );
     setEditMemo(tx.memo || "");
+    setEditPoints(tx.points ?? 0);
     setEditStoreName(tx.storeName);
     syncEditCategories(
       tx.type,
@@ -997,6 +1025,7 @@ export default function HistoryScreen() {
 
   const handleEditTypeChange = (nextType: TransactionType) => {
     setEditType(nextType);
+    if (nextType === "income") setEditPoints(0);
     setEditStoreName("");
     syncEditCategories(nextType);
   };
@@ -1013,7 +1042,7 @@ export default function HistoryScreen() {
     if (!editingTxId || !editingTx) return;
 
     const amount = resolveTransactionAmountInput(editAmountRaw);
-    if (!isValidTransactionAmount(amount, editMemo)) {
+    if (!isValidTransactionAmount(amount, editMemo, editPoints)) {
       Alert.alert(
         "エラー",
         amount !== null && amount > MAX_TRANSACTION_AMOUNT
@@ -1055,6 +1084,7 @@ export default function HistoryScreen() {
         breakdownName: selectedEditBreakdown?.name ?? editingTx.breakdownName,
         storeName: editStoreName,
       },
+      editPoints === (editingTx.points ?? 0) ? undefined : editPoints,
     );
 
     await waitForPendingWrite(updateWrite, WRITE_ACK_TIMEOUT_MS);
@@ -1088,7 +1118,14 @@ export default function HistoryScreen() {
   const renderTransactionItem = (tx: Transaction) => {
     const isSelected = selectedTxIds.includes(tx.id);
     const amountText = `${tx.type === "income" ? "+" : "-"}¥${formatAmount(tx.amount)}`;
-    const subtitleParts = [tx.storeName, tx.accountName].filter(Boolean);
+    const pts = tx.points || undefined;
+    const note = tx.memo;
+    const subtitleParts = [
+      tx.storeName,
+      (accountDisplay === "name" ||
+        (accountDisplay === "dot" && !accountColors.has(tx.accountId ?? ""))) &&
+        tx.accountName,
+    ].filter(Boolean);
     const liveCategory = tx.categoryId
       ? categoryById.get(tx.categoryId)
       : undefined;
@@ -1132,6 +1169,7 @@ export default function HistoryScreen() {
         <View
           style={[
             styles.txItem,
+            !!pts && { minHeight: 72 },
             {
               backgroundColor: isSelected ? colors.tintSoft : colors.card,
               borderColor: isSelected ? colors.tint : colors.border,
@@ -1149,6 +1187,20 @@ export default function HistoryScreen() {
 
           <View style={styles.txMain}>
             <View style={styles.txHeaderLine}>
+              {accountDisplay === "dot" &&
+                tx.accountId &&
+                accountColors.has(tx.accountId) && (
+                  <View
+                    accessibilityLabel={tx.accountName}
+                    style={{
+                      backgroundColor: accountColors.get(tx.accountId),
+                      width: 9,
+                      height: 9,
+                      borderRadius: 5,
+                      marginRight: 3,
+                    }}
+                  />
+                )}
               <Text
                 style={[styles.txCategory, { color: colors.text }]}
                 numberOfLines={1}
@@ -1179,29 +1231,57 @@ export default function HistoryScreen() {
               {[displayDate(tx.date), ...subtitleParts].join(" · ")}
             </Text>
 
-            {tx.memo ? (
+            {note ? (
               <Text
                 style={[styles.txMemo, { color: colors.subText }]}
                 numberOfLines={1}
               >
-                {tx.memo}
+                {note}
               </Text>
             ) : null}
           </View>
 
           <View style={styles.txTrailing}>
-            <Text
-              numberOfLines={1}
-              adjustsFontSizeToFit
-              minimumFontScale={0.65}
-              style={[
-                styles.txAmount,
-                { color: tx.type === "income" ? incomeColor : expenseColor },
-                isSelectionMode && styles.txAmountSelecting,
-              ]}
+            <View
+              style={{
+                alignItems: "flex-end",
+                flexShrink: 1,
+                minWidth: pts ? 28 + pts.toLocaleString("ja-JP").length * 7 : 0,
+              }}
             >
-              {amountText}
-            </Text>
+              <Text
+                numberOfLines={1}
+                adjustsFontSizeToFit
+                minimumFontScale={0.65}
+                style={[
+                  styles.txAmount,
+                  { color: tx.type === "income" ? incomeColor : expenseColor },
+                  isSelectionMode && styles.txAmountSelecting,
+                ]}
+              >
+                {amountText}
+              </Text>
+              {pts && (
+                <Text
+                  numberOfLines={1}
+                  style={{
+                    position: "absolute",
+                    top: "100%",
+                    right: 0,
+                    marginTop: 2,
+                    color: colors.tint,
+                    backgroundColor: colors.tintSoft,
+                    fontSize: 12,
+                    lineHeight: 17,
+                    paddingHorizontal: 5,
+                    borderRadius: 6,
+                    fontWeight: "500",
+                  }}
+                >
+                  P {pts.toLocaleString("ja-JP")}
+                </Text>
+              )}
+            </View>
             {!isSelectionMode ? (
               <IconSymbol
                 name="chevron.right"
@@ -1225,7 +1305,16 @@ export default function HistoryScreen() {
   while (calendarCells.length % 7 !== 0) calendarCells.push(null);
 
   return (
-    <View style={[styles.container, { backgroundColor: colors.background }]}>
+    <View
+      style={[
+        styles.container,
+        { backgroundColor: colors.background },
+        viewMode === "list" &&
+          isHistorySearchExpanded && {
+            paddingBottom: bottomTabOverflow + (isSelectionMode ? 96 : 8),
+          },
+      ]}
+    >
       <View style={styles.topControls}>
         <View style={styles.topControlRow}>
           <View style={styles.segmentWrap}>
@@ -1330,6 +1419,7 @@ export default function HistoryScreen() {
 
       {viewMode === "list" ? (
         <HistorySearchPanel
+          pointsOnly={pointsOnly}
           colors={colors}
           type={historySearchType}
           categoryName={historySearchCategoryName}
@@ -1360,7 +1450,7 @@ export default function HistoryScreen() {
         />
       ) : null}
 
-      {showSearchTotals ? (
+      {showSearchTotals && !isHistorySearchExpanded ? (
         <View
           style={[
             styles.searchTotalsBar,
@@ -1371,6 +1461,11 @@ export default function HistoryScreen() {
             {searchTotals.count}件
           </Text>
           <View style={styles.searchTotalsAmounts}>
+            {pointsOnly ? (
+              <Text style={{ color: colors.tint, fontWeight: "700" }}>
+                {sumPoints(filteredListTransactions).toLocaleString()} pt
+              </Text>
+            ) : null}
             {searchTotals.hasIncome ? (
               <Text style={[styles.searchTotalsAmount, { color: incomeColor }]}>
                 +¥{formatAmount(searchTotals.income)}
@@ -1538,10 +1633,7 @@ export default function HistoryScreen() {
                 <Text
                   style={[styles.selectedDateTitle, { color: colors.subText }]}
                 >
-                  {(() => {
-                    const { y, m, d } = parseYMD(selectedDate);
-                    return `${y}年${m}月${d}日`;
-                  })()}
+                  {displayDate(selectedDate)}
                 </Text>
                 {selectedDateTxs.map((tx) => renderTransactionItem(tx))}
               </View>
@@ -1769,6 +1861,8 @@ export default function HistoryScreen() {
               storeName={editStoreName}
               storeOptions={editStoreOptions}
               memo={editMemo}
+              points={editPoints}
+              onPointsChange={setEditPoints}
               incomeColor={incomeColor}
               expenseColor={expenseColor}
               footerBottomPadding={safeAreaInsets.bottom + 18}

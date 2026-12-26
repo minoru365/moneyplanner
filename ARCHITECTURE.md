@@ -122,6 +122,7 @@ erDiagram
         string storeId FK "通常保存はnull（表示はstoreNameSnapshot）"
         string storeNameSnapshot
         string memo
+        int points "任意・支出の使用ポイント。未設定は0"
         string createdBy
         boolean deleted "ソフトデリート（true=削除済み、読み側で除外）"
         Timestamp createdAt
@@ -260,7 +261,8 @@ erDiagram
         - date, amount, type, accountId, categoryId, breakdownId, storeId
         - accountNameSnapshot, categoryNameSnapshot, categoryColorSnapshot
         - breakdownNameSnapshot, storeNameSnapshot
-        - memo, createdAt, updatedAt: Timestamp
+        - memo: string, createdAt, updatedAt: Timestamp
+        - points?: integer（使用ポイント。旧取引の移行なし。残高・予算・収支計算は amount のみ）
         - createdBy: string (userId)
         - deleted?: boolean （ソフトデリート。true=削除済み。読み側は
           mapActiveTransactions で除外。[docs/decisions/transaction-soft-delete.md](docs/decisions/transaction-soft-delete.md)）

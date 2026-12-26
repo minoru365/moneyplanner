@@ -73,6 +73,7 @@ export async function prepareCsvImport(): Promise<CsvImportPrepareResult> {
         resolved.map((row) => ({
           date: row.date,
           amount: row.amount,
+          points: row.points ?? 0,
           type: row.type,
           accountId: row.accountId,
           categoryId: row.categoryId,

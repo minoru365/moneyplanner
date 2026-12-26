@@ -38,6 +38,7 @@ export type ResolvedImportRow = {
   type: TransactionType;
   amount: number;
   memo: string;
+  points?: number;
   accountId: string | null;
   categoryId: string | null;
   breakdownId: string | null;
@@ -93,6 +94,7 @@ export function resolveImportRows(
       type: row.type,
       amount: row.amount,
       memo: row.memo,
+      ...(row.points ? { points: row.points } : {}),
       // 口座名が空: 既定口座へ。名前あり: 一致→そのID / 不一致→null（カテゴリ等と同じく
       // 表示名スナップショットのみ保持し、既定口座へ偽紐付けしない）。
       accountId: row.accountName

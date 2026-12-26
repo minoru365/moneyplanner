@@ -1,3 +1,5 @@
+import { pointsForWrite } from "./transactionPoints";
+
 export type CsvTransaction = {
   date: string;
   type: "income" | "expense";
@@ -7,6 +9,7 @@ export type CsvTransaction = {
   storeName: string;
   amount: number;
   memo: string;
+  points?: number;
 };
 
 /** Excel等が数式として解釈しうる先頭文字（CSVインジェクション対策の対象）。 */
@@ -42,9 +45,21 @@ function escapeCsvField(value: string): string {
   return normalized;
 }
 
-export function buildCsvText(transactions: CsvTransaction[]): string {
-  const header = "日付,種別,口座,カテゴリ,内訳,店舗,金額,メモ";
+export type CsvFormat = "points" | "legacy";
+export function buildCsvText(
+  transactions: CsvTransaction[],
+  format: CsvFormat = "points",
+): string {
+  const legacy = format === "legacy";
+  const header =
+    "日付,種別,口座,カテゴリ,内訳,店舗,金額,メモ" + (legacy ? "" : ",ポイント");
   const rows = transactions.map((t) => {
+    const points = pointsForWrite(t.type, t.points);
+    // 旧版でも全額ポイント払いを0円のメモ付き取引として読めるようにする。
+    const memo =
+      legacy && points
+        ? [t.memo, "使用ポイント " + points + " pt"].filter(Boolean).join(" / ")
+        : (t.memo ?? "");
     const type = t.type === "income" ? "収入" : "支出";
     return [
       t.date,
@@ -54,7 +69,8 @@ export function buildCsvText(transactions: CsvTransaction[]): string {
       escapeCsvField(t.breakdownName ?? ""),
       escapeCsvField(t.storeName ?? ""),
       String(t.amount),
-      escapeCsvField(t.memo ?? ""),
+      escapeCsvField(memo),
+      ...(legacy ? [] : [String(points)]),
     ].join(",");
   });
 
@@ -95,8 +111,11 @@ function bytesToBase64(bytes: Uint8Array): string {
  *  TextEncoder で UTF-8 バイト列を正確に構築し、
  *  FileSystem.writeAsStringAsync(path, b64, { encoding: Base64 }) で書き込むことで
  *  BOM (EF BB BF) が確実にファイル先頭に入る。 */
-export function buildCsvUtf8Base64(transactions: CsvTransaction[]): string {
-  const csvText = buildCsvText(transactions);
+export function buildCsvUtf8Base64(
+  transactions: CsvTransaction[],
+  format: CsvFormat = "points",
+): string {
+  const csvText = buildCsvText(transactions, format);
   const encoder = new TextEncoder();
   return bytesToBase64(encoder.encode(csvText));
 }

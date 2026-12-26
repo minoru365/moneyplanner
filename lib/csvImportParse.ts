@@ -1,3 +1,4 @@
+import { isValidPoints } from "./transactionPoints";
 import { stripCsvFormulaGuard } from "./csvFormat";
 import { MAX_TRANSACTION_AMOUNT } from "./transactionAmountValidation";
 
@@ -16,6 +17,7 @@ export type ParsedImportRow = {
   storeName: string;
   amount: number;
   memo: string;
+  points?: number;
 };
 
 export type CsvImportParseResult = {
@@ -117,14 +119,18 @@ export function parseImportCsv(text: string): CsvImportParseResult {
 
   const header = records[0].map((field) => field.trim()).join(",");
   let hasStoreColumn: boolean;
-  if (header === HEADER_V2) {
+  const hasPoints = header === HEADER_V2 + ",ポイント";
+  if (header === HEADER_V2 || hasPoints) {
     hasStoreColumn = true;
   } else if (header === HEADER_V1) {
     hasStoreColumn = false;
   } else {
     return { rows, errors: [{ line: 1, message: "ヘッダー形式が不正です" }] };
   }
-  const expectedColumns = hasStoreColumn ? 8 : 7;
+  const expectedColumns = hasPoints ? 9 : hasStoreColumn ? 8 : 7;
+  if (records[0].length !== expectedColumns) {
+    return { rows, errors: [{ line: 1, message: "ヘッダー形式が不正です" }] };
+  }
 
   for (let index = 1; index < records.length; index++) {
     const line = index + 1;
@@ -169,6 +175,18 @@ export function parseImportCsv(text: string): CsvImportParseResult {
     }
 
     const trimmedAmount = amountText.trim();
+    const rawPoints = hasPoints ? record[8].trim() : "";
+    const points = rawPoints ? Number(rawPoints) : 0;
+    if (
+      (rawPoints && !AMOUNT_PATTERN.test(rawPoints)) ||
+      !isValidPoints(trimmedType === "支出" ? "expense" : "income", points)
+    ) {
+      errors.push({
+        line,
+        message: "ポイントは支出のみ、0〜99,999,999の整数で入力してください",
+      });
+      hasError = true;
+    }
     const amount = AMOUNT_PATTERN.test(trimmedAmount)
       ? parseInt(trimmedAmount, 10)
       : NaN;
@@ -185,11 +203,13 @@ export function parseImportCsv(text: string): CsvImportParseResult {
         message: `金額が上限（${MAX_TRANSACTION_AMOUNT.toLocaleString("ja-JP")}円）を超えています`,
       });
       hasError = true;
-    } else if (amount === 0 && memo.trim() === "") {
-      // アプリ本体の登録ルールに合わせる: 金額0はメモがある場合のみ許可。
+    } else if (amount === 0 && memo.trim() === "" && !points) {
       errors.push({
         line,
-        message: "金額0の行はメモが必要です",
+        message:
+          hasPoints && type === "expense"
+            ? "金額0の行はメモか使用ポイントが必要です"
+            : "金額0の行はメモが必要です",
       });
       hasError = true;
     }
@@ -206,6 +226,7 @@ export function parseImportCsv(text: string): CsvImportParseResult {
       storeName: stripCsvFormulaGuard(storeName.trim()),
       amount,
       memo: stripCsvFormulaGuard(memo.trim()),
+      ...(points ? { points } : {}),
     });
   }
 

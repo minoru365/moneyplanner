@@ -18,6 +18,10 @@ type MoneyInputModalProps = {
   onInvalidExpression?: () => void;
   onCancel: () => void;
   onConfirm: () => void;
+  pointsMode?: boolean;
+  onDismiss?: () => void;
+  switchField?: () => void;
+  onMemo?: () => void;
 };
 
 export default function MoneyInputModal({
@@ -33,7 +37,11 @@ export default function MoneyInputModal({
   onChange,
   onInvalidExpression,
   onCancel,
+  pointsMode = false,
+  switchField,
+  onMemo,
   onConfirm,
+  onDismiss,
 }: MoneyInputModalProps) {
   const handleChange = (nextValue: string) => {
     onChange(normalizeMoneyInput(nextValue, { allowOperators, allowNegative }));
@@ -59,10 +67,14 @@ export default function MoneyInputModal({
       visible={visible}
       title={title}
       value={value}
-      displayValue={formatMoneyInputDisplay(value, {
-        allowOperators,
-        allowNegative,
-      })}
+      displayValue={
+        pointsMode
+          ? Number(value).toLocaleString() + " pt"
+          : formatMoneyInputDisplay(value, {
+              allowOperators,
+              allowNegative,
+            })
+      }
       placeholder={placeholder}
       colors={colors}
       allowOperators={allowOperators}
@@ -70,7 +82,11 @@ export default function MoneyInputModal({
       onChange={handleChange}
       onEvaluate={handleEvaluate}
       onCancel={onCancel}
+      pointsMode={pointsMode}
+      switchField={switchField}
+      onMemo={onMemo}
       onConfirm={onConfirm}
+      onDismiss={onDismiss}
       useNativeModal={useNativeModal}
     />
   );

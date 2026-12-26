@@ -7,6 +7,16 @@ import {
   COMPARED_TRANSACTION_KEYS,
 } from "./transactionListIdentity";
 
+test("使用ポイントのみの変更をキャッシュが検出する", () => {
+  assert.equal(
+    areTransactionListsEquivalent(
+      [buildTransaction({ points: 10 })],
+      [buildTransaction({ points: 20 })],
+    ),
+    false,
+  );
+});
+
 function buildTransaction(overrides: Partial<Transaction> = {}): Transaction {
   return {
     id: "t1",

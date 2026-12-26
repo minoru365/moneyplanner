@@ -25,10 +25,13 @@ test("buildCsvText emits UTF-8 BOM and CRLF rows for Excel", () => {
   const csv = buildCsvText([tx]);
 
   assert.equal(csv.startsWith("\uFEFF"), true);
-  assert.match(csv, /^\uFEFF日付,種別,口座,カテゴリ,内訳,店舗,金額,メモ\r\n/);
   assert.match(
     csv,
-    /2026-03-30,支出,家計,食費,晩ご飯,スーパーA,1200,スーパー\r\n$/,
+    /^\uFEFF日付,種別,口座,カテゴリ,内訳,店舗,金額,メモ,ポイント\r\n/,
+  );
+  assert.match(
+    csv,
+    /2026-03-30,支出,家計,食費,晩ご飯,スーパーA,1200,スーパー,0\r\n$/,
   );
 });
 

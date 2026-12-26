@@ -9,6 +9,7 @@ type CsvExportTransaction = {
   breakdownName?: string | null;
   storeName?: string | null;
   amount: number;
+  points?: number;
   memo?: string | null;
 };
 
@@ -23,6 +24,7 @@ export function buildCsvRowsFromTransactions(
     breakdownName: transaction.breakdownName ?? "",
     storeName: transaction.storeName ?? "",
     amount: transaction.amount,
+    ...(transaction.points ? { points: transaction.points } : {}),
     memo: transaction.memo ?? "",
   }));
 }

@@ -105,6 +105,7 @@ export default function RecordScreen() {
   const [categoryId, setCategoryId] = useState<string | null>(null);
   const [breakdownId, setBreakdownId] = useState<string | null>(null);
   const [storeName, setStoreName] = useState("");
+  const [points, setPoints] = useState(0);
   const [memo, setMemo] = useState("");
   const [saving, setSaving] = useState(false);
   const [toastMessage, setToastMessage] = useState("");
@@ -218,6 +219,7 @@ export default function RecordScreen() {
     siriSessionRef.current = null;
     setAmountRaw("");
     setMemo("");
+    setPoints(0);
     setDate(formatDate(new Date()));
     setStoreName("");
     setCategoryId(null);
@@ -407,6 +409,7 @@ export default function RecordScreen() {
   const handleTypeChange = (newType: TransactionType) => {
     siriSessionRef.current = null;
     setType(newType);
+    if (newType === "income") setPoints(0);
     setCategoryId(null);
     setBreakdownId(null);
     setStoreName("");
@@ -442,7 +445,7 @@ export default function RecordScreen() {
   const handleSave = async () => {
     if (saving) return;
     const amount = resolveTransactionAmountInput(amountRaw);
-    if (!isValidTransactionAmount(amount, memo)) {
+    if (!isValidTransactionAmount(amount, memo, points)) {
       Alert.alert(
         "エラー",
         amount !== null && amount > MAX_TRANSACTION_AMOUNT
@@ -482,6 +485,7 @@ export default function RecordScreen() {
             breakdownName: selectedBreakdown?.name,
             storeName,
           },
+          points,
         ),
         WRITE_ACK_TIMEOUT_MS,
       );
@@ -569,6 +573,8 @@ export default function RecordScreen() {
         storeName={storeName}
         storeOptions={storeOptions}
         memo={memo}
+        points={points}
+        onPointsChange={setPoints}
         incomeColor={incomeColor}
         expenseColor={expenseColor}
         footerBottomPadding={bottomTabOverflow + 8}

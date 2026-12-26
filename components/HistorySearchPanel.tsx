@@ -43,6 +43,7 @@ type HistorySearchPanelProps = {
   accountOptions: string[];
   storeOptions: string[];
   expanded: boolean;
+  pointsOnly?: boolean;
   onExpandedChange: (expanded: boolean) => void;
   onTypeChange: (type: HistorySearchType) => void;
   onCategoryNameChange: (name: string) => void;
@@ -70,8 +71,7 @@ function formatDate(date: Date): string {
 }
 
 function displayDate(dateStr: string): string {
-  const { y, m, d } = parseYMD(dateStr);
-  return `${y}年${m}月${d}日`;
+  return dateStr.replace(/-/g, "/");
 }
 
 function toLocalDate(dateStr: string): Date {
@@ -95,6 +95,7 @@ export default function HistorySearchPanel({
   accountOptions,
   storeOptions,
   expanded,
+  pointsOnly,
   onExpandedChange,
   onTypeChange,
   onCategoryNameChange,
@@ -115,8 +116,8 @@ export default function HistorySearchPanel({
     accountName,
     storeName,
     memoQuery,
-    fromDate,
-    toDate,
+    fromDate: fromDate ? displayDate(fromDate) : null,
+    toDate: toDate ? displayDate(toDate) : null,
   });
   const hasConditions = summary.count > 0;
   const showCategoryFilter = shouldShowHistorySearchCategoryFilter(type);
@@ -195,13 +196,13 @@ export default function HistorySearchPanel({
               ) : null}
             </View>
             <Text
-              numberOfLines={1}
+              numberOfLines={2}
               style={[
                 styles.searchSummaryLabel,
                 { color: hasConditions ? colors.text : colors.subText },
               ]}
             >
-              {summary.label}
+              {pointsOnly ? "ポイント利用 · " : ""}{summary.label.replace(/(\d{4})\/01\/01〜\1\/12\/31$/, "$1年")}
             </Text>
           </View>
           <IconSymbol
@@ -238,6 +239,7 @@ export default function HistorySearchPanel({
 
       {!expanded ? null : (
         <>
+          <ScrollView style={{flexGrow:0, minHeight:0}} keyboardShouldPersistTaps="handled" nestedScrollEnabled>
           <Text style={[styles.searchLabel, { color: colors.subText }]}>
             種別
           </Text>
@@ -626,6 +628,7 @@ export default function HistorySearchPanel({
               />
             </View>
           ) : null}
+          </ScrollView>
           <TouchableOpacity
             style={[
               styles.searchSubmitButton,
@@ -655,6 +658,8 @@ export default function HistorySearchPanel({
 
 const styles = StyleSheet.create({
   searchPanel: {
+    flexShrink: 1,
+    minHeight: 0,
     marginHorizontal: 16,
     marginBottom: 10,
     borderWidth: StyleSheet.hairlineWidth,

@@ -76,6 +76,8 @@ type Props = {
   storeName: string;
   storeOptions: StorePickerOption[];
   memo: string;
+  points: number;
+  onPointsChange: (value: number) => void;
   incomeColor: string;
   expenseColor: string;
   footerBottomPadding: number;
@@ -102,8 +104,7 @@ function formatDate(date: Date): string {
 }
 
 function displayDate(dateStr: string): string {
-  const [y, m, d] = dateStr.split("-");
-  return `${y}年${parseInt(m, 10)}月${parseInt(d, 10)}日`;
+  return dateStr.replace(/-/g, "/");
 }
 
 async function waitForOptionalPreload(
@@ -138,6 +139,8 @@ export default function TransactionEditor({
   storeName,
   storeOptions,
   memo,
+  points,
+  onPointsChange,
   incomeColor,
   expenseColor,
   footerBottomPadding,
@@ -158,6 +161,30 @@ export default function TransactionEditor({
   const insets = useSafeAreaInsets();
   const [showDatePicker, setShowDatePicker] = useState(false);
   const [showAmountModal, setShowAmountModal] = useState(false);
+  const memoRef = React.useRef<React.ComponentRef<typeof TextInput>>(null);
+  const focusMemo = () => memoRef.current?.focus();
+  const focusAfterDismiss = React.useRef(false);
+  const closeKeypad = () => {
+    setEditingPoints(false);
+    setShowAmountModal(false);
+  };
+  const moveToMemo = () => {
+    focusAfterDismiss.current = Platform.OS === "ios" && !isInsideModal;
+    closeKeypad();
+    if (!focusAfterDismiss.current) requestAnimationFrame(focusMemo);
+  };
+  const [editingPoints, setEditingPoints] = useState(false);
+  const empty =
+    !isInsideModal && !memo.trim() && !points && /^0*$/.test(amountRaw);
+  const label = empty ? "金額を入力" : submitLabel;
+  const chip = {
+    backgroundColor: colors.card,
+    borderRadius: 15,
+    width: 48,
+    minHeight: 48,
+    alignItems: "center",
+    justifyContent: "center",
+  } as const;
   const [showAccountModal, setShowAccountModal] = useState(false);
   const [showCategoryModal, setShowCategoryModal] = useState(false);
   const [showStoreModal, setShowStoreModal] = useState(false);
@@ -359,6 +386,18 @@ export default function TransactionEditor({
                 {amountDisplay.replace(/^¥/, "") || "0"}
               </Text>
             </View>
+            {type === "expense" && points > 0 && (
+              <Text
+                style={{
+                  color: colors.subText,
+                  fontSize: 14,
+                  fontWeight: "600",
+                  marginTop: 2,
+                }}
+              >
+                P {points.toLocaleString("ja-JP")}
+              </Text>
+            )}
           </TouchableOpacity>
 
           <View
@@ -387,6 +426,7 @@ export default function TransactionEditor({
               </View>
               <TextInput
                 style={[styles.memoInput, { color: colors.text }]}
+                ref={memoRef}
                 value={memo}
                 onChangeText={onMemoChange}
                 onFocus={() => setIsMemoFocused(true)}
@@ -590,22 +630,58 @@ export default function TransactionEditor({
             {
               backgroundColor: colors.background,
               paddingBottom: footerBottomPadding,
+              flexDirection: "row",
+              gap: 7,
             },
           ]}
         >
           <TouchableOpacity
+            style={chip}
+            accessibilityRole="button"
+            accessibilityLabel="メモを入力"
+            onPress={focusMemo}
+          >
+            <IconSymbol name="note.text" size={23} color={colors.tint} />
+          </TouchableOpacity>
+          {type === "expense" && (
+            <TouchableOpacity
+              style={chip}
+              accessibilityRole="button"
+              accessibilityLabel="ポイントを入力"
+              onPress={() => {
+                Keyboard.dismiss();
+                setEditingPoints(true);
+                setShowAmountModal(true);
+              }}
+            >
+              <Text
+                style={{ fontWeight: "700", fontSize: 21, color: colors.tint }}
+              >
+                P
+              </Text>
+            </TouchableOpacity>
+          )}
+          <TouchableOpacity
             activeOpacity={0.85}
             style={[
               styles.submitButton,
+              { flex: 1 },
               { backgroundColor: activeColor },
               getCardShadow(colors),
             ]}
-            onPress={onSubmit}
+            onPress={
+              empty
+                ? () => {
+                    Keyboard.dismiss();
+                    setShowAmountModal(true);
+                  }
+                : onSubmit
+            }
             accessibilityRole="button"
-            accessibilityLabel={submitLabel}
+            accessibilityLabel={label}
           >
             <Text style={[styles.submitButtonText, { color: activeOnColor }]}>
-              {submitLabel}
+              {label}
             </Text>
           </TouchableOpacity>
         </View>
@@ -654,19 +730,36 @@ export default function TransactionEditor({
         ) : null}
 
         <MoneyInputModal
+          onMemo={moveToMemo}
+          onDismiss={() => {
+            if (focusAfterDismiss.current) {
+              focusAfterDismiss.current = false;
+              focusMemo();
+            }
+          }}
+          switchField={
+            type === "expense"
+              ? () => setEditingPoints(!editingPoints)
+              : undefined
+          }
           visible={showAmountModal}
-          title="金額"
-          value={amountRaw}
+          pointsMode={editingPoints}
+          title={editingPoints ? "ポイント使用" : "金額"}
+          value={editingPoints ? (points ? String(points) : "") : amountRaw}
           placeholder="¥0"
           colors={colors}
-          allowOperators
+          allowOperators={!editingPoints}
           useNativeModal={!isInsideModal}
-          onChange={onAmountRawChange}
+          onChange={
+            editingPoints
+              ? (s) => onPointsChange(Number(s.slice(0, 8)))
+              : onAmountRawChange
+          }
           onInvalidExpression={() =>
             Alert.alert("エラー", "計算式を確認してください")
           }
-          onCancel={() => setShowAmountModal(false)}
-          onConfirm={() => setShowAmountModal(false)}
+          onCancel={closeKeypad}
+          onConfirm={closeKeypad}
         />
       </View>
 

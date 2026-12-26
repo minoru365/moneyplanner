@@ -1,3 +1,9 @@
+import assert from "node:assert/strict";
+import {
+  createPointFields,
+  pointUpdate,
+  readPoints,
+} from "./lib/transactionPoints";
 import { readFileSync } from "node:fs";
 import { after, before, beforeEach, test } from "node:test";
 
@@ -64,6 +70,45 @@ rulesTest("active household members can read household data", async () => {
     getDoc(doc(db, "households", HOUSEHOLD_ID, "transactions", "tx-1")),
   );
 });
+
+rulesTest(
+  "旧取引は移行せず、旧版の部分更新でも新しいポイントを維持する",
+  async () => {
+    const db = testEnv!.authenticatedContext("alice").firestore();
+    const ref = doc(db, "households", HOUSEHOLD_ID, "transactions", "old");
+    const old = {
+      type: "expense",
+      amount: 900,
+      memo: "元のメモ",
+      accountId: "cash",
+      categoryNameSnapshot: "食費",
+    };
+    await setDoc(ref, old);
+    assert.deepEqual(createPointFields("expense", 0), {});
+    assert.equal(readPoints("expense", (await getDoc(ref)).get("points")), 0);
+    await updateDoc(ref, {
+      memo: "編集",
+      ...pointUpdate("expense", undefined),
+    });
+    assert.deepEqual((await getDoc(ref)).data(), { ...old, memo: "編集" });
+    await updateDoc(ref, pointUpdate("expense", 200));
+    await updateDoc(ref, { memo: "旧版から編集" });
+    assert.deepEqual((await getDoc(ref)).data(), {
+      ...old,
+      memo: "旧版から編集",
+      points: 200,
+    });
+    await updateDoc(ref, { type: "income" });
+    assert.equal((await getDoc(ref)).get("points"), 200);
+    await updateDoc(ref, {
+      type: "expense",
+      ...pointUpdate("expense", undefined, "income"),
+    });
+    assert.equal((await getDoc(ref)).get("points"), 0);
+    const outsider = testEnv!.authenticatedContext("charlie").firestore();
+    await assertFails(updateDoc(doc(outsider, ref.path), { points: 100 }));
+  },
+);
 
 rulesTest("removed members cannot read household data", async () => {
   const db = testEnv!.authenticatedContext("bob").firestore();

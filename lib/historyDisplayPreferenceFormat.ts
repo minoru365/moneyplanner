@@ -1,4 +1,19 @@
+export type AccountDisplay = "dot" | "name" | "hidden";
+
+export function accountDotColor(index: number) {
+  const colors = [
+    "#038577",
+    "#c76812",
+    "#6654bd",
+    "#bf4567",
+    "#2571bd",
+    "#7b7820",
+  ];
+  return colors[index % colors.length] ?? "#858585";
+}
+
 export type HistoryDisplayPreference = {
+  accountDisplay?: AccountDisplay;
   /** 当日より後の日付の記録を履歴一覧に出すか。既定は出さない（Issue #13）。 */
   showFutureTransactions: boolean;
 };
@@ -21,6 +36,12 @@ export function parseHistoryDisplayPreference(
         .showFutureTransactions === "boolean"
     ) {
       return {
+        ...("accountDisplay" in parsed &&
+        (parsed.accountDisplay === "dot" ||
+          parsed.accountDisplay === "hidden" ||
+          parsed.accountDisplay === "name")
+          ? { accountDisplay: parsed.accountDisplay }
+          : {}),
         showFutureTransactions: (parsed as { showFutureTransactions: boolean })
           .showFutureTransactions,
       };
@@ -35,6 +56,7 @@ export function serializeHistoryDisplayPreference(
   preference: HistoryDisplayPreference,
 ): string {
   return JSON.stringify({
+    accountDisplay: preference.accountDisplay,
     showFutureTransactions: preference.showFutureTransactions,
   });
 }

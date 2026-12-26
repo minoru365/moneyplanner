@@ -1,3 +1,4 @@
+import { accountDotColor } from "@/lib/historyDisplayPreferenceFormat";
 import { router, useFocusEffect, type Href } from "expo-router";
 import React, {
     useCallback,
@@ -60,6 +61,7 @@ import {
     signOut,
 } from "@/lib/auth";
 import { exportCSV } from "@/lib/csvExport";
+import type { CsvFormat } from "@/lib/csvFormat";
 import { formatImportErrors, prepareCsvImport } from "@/lib/csvImport";
 import {
     Account,
@@ -156,8 +158,12 @@ type NumericInputTarget = "account-balance";
 export default function SettingsScreen() {
   const { colors, themeId, setThemeId } = useAppTheme();
   const bottomTabOverflow = useBottomTabOverflow();
-  const { showFutureTransactions, setShowFutureTransactions } =
-    useHistoryDisplayPreference();
+  const {
+    showFutureTransactions,
+    setShowFutureTransactions,
+    accountDisplay,
+    setAccountDisplay,
+  } = useHistoryDisplayPreference();
   const insets = useSafeAreaInsets();
   const {
     access: csvImportAccess,
@@ -1085,7 +1091,23 @@ export default function SettingsScreen() {
         return;
       }
 
-      await exportCSV(transactions);
+      const format = await new Promise<CsvFormat | null>((resolve) => {
+        Alert.alert(
+          "CSVの形式",
+          "旧版用では使用ポイントをCSVのメモ末尾に記載します。再取り込み時にポイントとして集計できるのは9列形式です。",
+          [
+            { text: "ポイント列あり（9列）", onPress: () => resolve("points") },
+            { text: "旧版用（8列）", onPress: () => resolve("legacy") },
+            {
+              text: "キャンセル",
+              style: "cancel",
+              onPress: () => resolve(null),
+            },
+          ],
+          { cancelable: false },
+        );
+      });
+      if (format) await exportCSV(transactions, format);
     } catch (error) {
       if (error instanceof Error) {
         const message = error.message || "CSV出力に失敗しました";
@@ -1632,6 +1654,47 @@ export default function SettingsScreen() {
               />
             }
           />
+        </IosGroupedSection>
+
+        <IosGroupedSection
+          colors={colors}
+          title="履歴の口座表示"
+          footer="この端末にのみ保存されます。"
+        >
+          <View style={{ padding: 12, gap: 12 }}>
+            <IosSegmentedControl
+              colors={colors}
+              value={accountDisplay}
+              onChange={setAccountDisplay}
+              options={[
+                { value: "dot", label: "色ドット" },
+                { value: "name", label: "口座名" },
+                { value: "hidden", label: "非表示" },
+              ]}
+            />
+            {accountDisplay === "dot" && (
+              <View
+                style={{
+                  flexDirection: "row",
+                  justifyContent: "center",
+                  gap: 14,
+                  flexWrap: "wrap",
+                }}
+              >
+                {[...accounts]
+                  .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
+                  .map((a, i) => (
+                    <Text
+                      key={a.id}
+                      style={{ color: colors.text, fontSize: 14 }}
+                    >
+                      <Text style={{ color: accountDotColor(i) }}>● </Text>
+                      {a.name}
+                    </Text>
+                  ))}
+              </View>
+            )}
+          </View>
         </IosGroupedSection>
 
         <IosGroupedSection

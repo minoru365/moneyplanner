@@ -1,3 +1,4 @@
+import { sumPoints } from "@/lib/transactionPoints";
 import { router, useFocusEffect, type Href } from "expo-router";
 import React, { useCallback, useMemo, useState } from "react";
 import {
@@ -182,8 +183,10 @@ export default function SummaryScreen() {
   };
 
   const openHistoryDrilldown = (item: {
-    type: "income" | "expense";
+    type: "income" | "expense" | "all";
     categoryName: string;
+    targetMonth?: number;
+    pointsOnly?: boolean;
   }) => {
     router.push({
       pathname: "/(tabs)/history",
@@ -192,13 +195,42 @@ export default function SummaryScreen() {
           type: item.type,
           categoryName: item.categoryName,
           year,
-          month,
+          month: viewMode === "monthly" ? month : item.targetMonth,
         }),
+        pointsOnly: item.pointsOnly ? "1" : "0",
         drilldownAt: String(Date.now()),
       },
     } as Href);
   };
 
+  function yearLink(
+    kind: "income" | "expense" | "balance" | "points",
+    targetMonth?: number,
+  ) {
+    const label = {
+      income: "収入",
+      expense: "支出",
+      balance: "収支",
+      points: "ポイント利用",
+    }[kind];
+    return {
+      accessibilityRole: "button" as const,
+      accessibilityLabel:
+        year +
+        "年" +
+        (targetMonth ? targetMonth + "月" : "合計") +
+        label +
+        "の明細",
+      onPress: () =>
+        openHistoryDrilldown({
+          type:
+            kind === "balance" ? "all" : kind === "points" ? "expense" : kind,
+          categoryName: "",
+          targetMonth,
+          pointsOnly: kind === "points",
+        }),
+    };
+  }
   const isDark = colors.mode === "dark";
   const incomeColor = colors.income;
   const expenseColor = colors.expense;
@@ -262,7 +294,11 @@ export default function SummaryScreen() {
         ]}
       >
         <View style={styles.summaryRow}>
-          <View style={styles.summaryItem}>
+          <TouchableOpacity
+            style={styles.summaryItem}
+            disabled={viewMode !== "yearly"}
+            {...(viewMode === "yearly" ? yearLink("income") : {})}
+          >
             <Text style={[styles.summaryLabel, { color: colors.subText }]}>
               {incomeLabel}
             </Text>
@@ -285,9 +321,13 @@ export default function SummaryScreen() {
               ) : null}
               {renderAmountText(incomeVal, "income")}
             </View>
-          </View>
+          </TouchableOpacity>
 
-          <View style={styles.summaryItem}>
+          <TouchableOpacity
+            style={styles.summaryItem}
+            disabled={viewMode !== "yearly"}
+            {...(viewMode === "yearly" ? yearLink("expense") : {})}
+          >
             <Text style={[styles.summaryLabel, { color: colors.subText }]}>
               {expenseLabel}
             </Text>
@@ -310,9 +350,13 @@ export default function SummaryScreen() {
               ) : null}
               {renderAmountText(expenseVal, "expense")}
             </View>
-          </View>
+          </TouchableOpacity>
 
-          <View style={styles.summaryItem}>
+          <TouchableOpacity
+            style={styles.summaryItem}
+            disabled={viewMode !== "yearly"}
+            {...(viewMode === "yearly" ? yearLink("balance") : {})}
+          >
             <Text style={[styles.summaryLabel, { color: colors.subText }]}>
               収支
             </Text>
@@ -335,7 +379,7 @@ export default function SummaryScreen() {
               ) : null}
               {renderAmountText(balanceVal, "balance")}
             </View>
-          </View>
+          </TouchableOpacity>
         </View>
       </View>
     );
@@ -347,6 +391,15 @@ export default function SummaryScreen() {
   const totalExpense = expenseItems.reduce((s, c) => s + c.total, 0);
   const balance = totalIncome - totalExpense;
 
+  const monthsWithRecords = useMemo(
+    () =>
+      new Set(
+        transactionData
+          .filter((t) => t.date.startsWith(yearScope + "-"))
+          .map((t) => Number(t.date.slice(5, 7))),
+      ),
+    [transactionData, yearScope],
+  );
   const yearTotalIncome = yearlyData.reduce((s, m) => s + m.income, 0);
   const yearTotalExpense = yearlyData.reduce((s, m) => s + m.expense, 0);
   const yearBalance = yearTotalIncome - yearTotalExpense;
@@ -477,7 +530,7 @@ export default function SummaryScreen() {
     amount: number | null,
     kind: "income" | "expense" | "balance",
     percent: number,
-    variant: "month" | "total" = "month",
+    targetMonth?: number,
   ) => {
     const barColor =
       kind === "income"
@@ -488,7 +541,10 @@ export default function SummaryScreen() {
             ? incomeBarBg
             : expenseBarBg;
     return (
-      <View
+      <TouchableOpacity
+        disabled={amount === null}
+        {...(amount === null ? {} : yearLink(kind, targetMonth))}
+        hitSlop={{ top: 6, bottom: 6, left: 0, right: 0 }}
         style={[
           styles.yearCellBox,
           amount !== null && { backgroundColor: colors.surfaceSecondary },
@@ -503,8 +559,8 @@ export default function SummaryScreen() {
             ]}
           />
         ) : null}
-        {renderAmountText(amount, kind, variant)}
-      </View>
+        {renderAmountText(amount, kind, targetMonth ? "month" : "total")}
+      </TouchableOpacity>
     );
   };
 
@@ -583,6 +639,31 @@ export default function SummaryScreen() {
         ]}
         showsVerticalScrollIndicator={false}
       >
+        {canShowAggregates && (
+          <TouchableOpacity
+            disabled={viewMode !== "yearly"}
+            {...(viewMode === "yearly" ? yearLink("points") : {})}
+            style={{
+              flexDirection: "row",
+              justifyContent: "space-between",
+              backgroundColor: colors.card,
+              borderRadius: 14,
+              padding: 14,
+              marginBottom: 10,
+            }}
+          >
+            <Text style={{ color: colors.text }}>ポイント利用</Text>
+            <Text style={{ color: colors.tint, fontWeight: "700" }}>
+              {sumPoints(
+                transactionData,
+                viewMode === "monthly"
+                  ? year + "-" + String(month).padStart(2, "0")
+                  : String(year),
+              ).toLocaleString()}{" "}
+              pt
+            </Text>
+          </TouchableOpacity>
+        )}
         {!canShowAggregates ? (
           canShowEmptyMessage ? (
             <View style={styles.unavailableBlock}>
@@ -794,7 +875,10 @@ export default function SummaryScreen() {
               </View>
               {yearlyData.map((row, idx) => {
                 const bal = row.income - row.expense;
-                const hasData = row.income > 0 || row.expense > 0;
+                const hasData =
+                  row.income > 0 ||
+                  row.expense > 0 ||
+                  monthsWithRecords.has(row.month);
                 const incPct = computeBarPercent(
                   row.income,
                   yearlyBarScales.maxFlow,
@@ -827,16 +911,19 @@ export default function SummaryScreen() {
                       hasData ? row.income : null,
                       "income",
                       incPct,
+                      row.month,
                     )}
                     {renderYearlyBarCell(
                       hasData ? row.expense : null,
                       "expense",
                       expPct,
+                      row.month,
                     )}
                     {renderYearlyBarCell(
                       hasData ? bal : null,
                       "balance",
                       balPct,
+                      row.month,
                     )}
                   </View>
                 );
@@ -871,19 +958,16 @@ export default function SummaryScreen() {
                       yearTotalIncome,
                       "income",
                       yearTotalBars.income,
-                      "total",
                     )}
                     {renderYearlyBarCell(
                       yearTotalExpense,
                       "expense",
                       yearTotalBars.expense,
-                      "total",
                     )}
                     {renderYearlyBarCell(
                       yearBalance,
                       "balance",
                       yearTotalBars.balance,
-                      "total",
                     )}
                   </View>
                 );
