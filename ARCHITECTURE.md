@@ -480,4 +480,4 @@ moneyplanner/
 | アニメーション | react-native-reanimated                             | 4.7.1                      |
 
 ## NANBO Importer
-[設計判断](docs/decisions/standalone-importer.md)。単体HTMLで稼働し、本体との接点はUTF-8の9列CSVのみ。AIへは利用者が直接添付し、結果はJSON配列で受け渡す。
+[設計判断](docs/decisions/standalone-importer.md)。単体HTMLで稼働し、本体との接点はUTF-8の9列CSVのみ。AIへは利用者が直接添付し、登録用の共通指示でAIから直接CSVを受け取る。任意の確認画面は9列CSVのファイル・本文と従来のJSON配列に対応。

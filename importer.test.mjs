@@ -6,7 +6,7 @@ import { parseImportCsv } from './lib/csvImportParse.ts'
 
 const html=readFileSync(new URL('./site/importer/index.html',import.meta.url),'utf8')
 const core=html.split('<script>')[1].split('const $=')[0]
-const {parse,csv,sample,reference,duplicate}=vm.runInNewContext(core+';({parse,csv,sample,reference,duplicate})')
+const {parse,csv,sample,reference,duplicate,readAnswer}=vm.runInNewContext(core+';({parse,csv,sample,reference,duplicate,readAnswer})')
 const make=()=>parse(JSON.stringify(sample))
 test('NANBO parser round trip and local suggestions',()=>{
  const rows=make()
@@ -41,4 +41,32 @@ test('invalid values cannot export even if selected',()=>{
   rows[0].values[i]=v
   assert.throws(()=>csv(rows))
  }
+})
+
+test('direct CSV round trips through review without automatic approval',()=>{
+ const rows=make()
+ rows[0].state='出力する'
+ rows[0].values[5]='青空,"店"'
+ rows[0].values[7]='=1+2'
+ const output=csv(rows)
+ for(const input of [output,'```csv\n'+output+'```']){
+  const batch=readAnswer(input)
+  assert.equal(batch[0].state,'保留')
+  assert.throws(()=>csv(batch))
+  batch[0].state='出力する'
+  assert.equal(csv(batch),output)
+  assert.deepEqual(parseImportCsv(csv(batch)).errors,[])
+ }
+ assert.equal(readAnswer(JSON.stringify(sample)).length,4)
+})
+test('reject header mismatch, malformed and oversized CSV batches',()=>{
+ const header='日付,種別,口座,カテゴリ,内訳,店舗,金額,メモ,ポイント\n'
+ const line='2026-10-04,支出,現金,食費,,店,200,,0'
+ for(const bad of [header, line, header+line+',',header+line+'\n'+line.slice(2,10),
+  header+line.replace('店','"店'),header+(line+'\n').repeat(501)]){
+  assert.throws(()=>readAnswer(bad))
+ }
+ const rows=readAnswer(header+line.replace('200','-1'))
+ rows[0].state='出力する'
+ assert.throws(()=>csv(rows))
 })
