@@ -477,5 +477,5 @@ AI活用、外部ツール、レビュー、知見退避ルールの詳細は [d
 | 日付入力       | @react-native-community/datetimepicker              |
 
 ## 独立ツール
-[site/importer/index.html](site/importer/index.html) はPC用。GPT・Gem・Claudeプロジェクトに指示を一度登録し、AIから直接CSVを受け取る。修正時は最大500件を読み込み、選択行を再出力する。
+[site/importer/index.html](site/importer/index.html) はPC用。ChatGPT・ClaudeのプロジェクトまたはGeminiのスキルに指示を一度登録し、AIから直接CSVを受け取る。修正時は最大500件を読み込み、選択行を再出力する。
 公式サイトの /importer/ はAI選択、初回登録、明細送信、アプリ取り込みの4手順を案内し、末尾に任意の確認・修正ツールを置く。

@@ -70,3 +70,20 @@ test('reject header mismatch, malformed and oversized CSV batches',()=>{
  rows[0].state='出力する'
  assert.throws(()=>csv(rows))
 })
+
+test('Gemini download matches the shared NANBO instructions',()=>{
+ const skill=readFileSync(new URL('./site/importer/SKILL.md',import.meta.url),'utf8').replaceAll('\r\n','\n')
+ const prompt=html.split("$('prompt').value=`")[1].split('`')[0]
+ const header=html.match(/const header='([^']+)'/)[1]
+ assert.match(skill,/^---\nname: nanbo-import\ndescription: [^\n]+\n---\n\n/)
+ assert.equal(skill.split('\n---\n\n')[1].trim(),prompt.replace('${header}',header).replaceAll('\r\n','\n'))
+ assert.match(html,/href="SKILL.md" download="SKILL.md"/)
+ assert.doesNotMatch(html,/gemini\.google\.com\/gems\//)
+})
+
+test('project setup replaces custom GPTs and links Claude file help',()=>{
+ assert.doesNotMatch(html,/chatgpt\.com\/gpts|creating-and-editing-gpts|コードインタープリター/)
+ assert.match(html,/10169521-projects-in-chatgpt/)
+ assert.match(html,/プロジェクト設定/)
+ assert.match(html,/12111783-create-and-edit-files-with-claude/)
+})

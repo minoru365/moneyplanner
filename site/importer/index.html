@@ -42,6 +42,8 @@ header a{display:inline-flex;align-items:center;min-height:44px;text-decoration:
 #editor>section{padding:0;border:0}
 #copied{color:var(--accent)}
 @media(max-width:760px){.guide figure{margin-top:16px}.guide .bar{gap:8px}}
+#skill:not([hidden]){display:inline-flex;align-items:center;justify-content:center;background:#145bc5;color:white;min-height:46px;padding:8px 14px;border-radius:10px;text-decoration:none;font-weight:600}
+#copy[hidden]{display:none}
 </style>
 <body>
 <header><a href="../"><strong>NANBO</strong></a><a href="../support/">サポート</a></header>
@@ -50,24 +52,25 @@ header a{display:inline-flex;align-items:center;min-height:44px;text-decoration:
 <p>レシートや明細の画像をまとめてAIに渡し、受け取ったCSVをiPhoneのNANBOに取り込みます。<br>初回はパソコンで設定すると便利です。</p><p><a href="#send">設定済みの方は手順3へ</a></p>
 <p>アプリのCSV取り込みは買い切りの有料機能です。AIの作成・ファイル出力機能は契約や環境によって異なります。</p>
 <section><h2><b>1</b>いつものAIを選ぶ</h2>
-<p>使うサービスを選んで、NANBO用の指示をコピーします。</p>
-<div class="bar"><select id="provider" aria-label="使うAI"><option>ChatGPT</option><option>Claude</option><option>Gemini</option></select><button id="copy" class="primary">登録用の指示をコピー</button></div>
+<p id="intro">使うサービスを選んで、NANBO用の指示をコピーします。</p>
+<div class="bar"><select id="provider" aria-label="使うAI"><option>ChatGPT</option><option>Claude</option><option>Gemini</option></select><button id="copy" class="primary">登録用の指示をコピー</button><a id="skill" hidden href="SKILL.md" download="SKILL.md">SKILL.md をダウンロード</a></div>
 <div role="status" id="copied"></div>
 <details><summary>登録する指示を確認</summary><textarea id="prompt" rows="9" aria-label="指示文" readonly></textarea></details>
 </section>
-<section><h2><b>2</b>自分専用のAIを作る</h2>
+<section><h2><b>2</b>NANBO用の指示を登録する</h2>
 <div class="steps"><div>
 <p id="guide"></p>
-<p>名前は「NANBO用」などにして、共有範囲は自分だけにします。</p>
+<p id="claudeFiles" hidden>CSVファイルを作れないときは「設定」→「機能」で「ファイルの作成と編集」（旧「コード実行とファイル作成」）がオンか確認してください。<a href="https://support.claude.com/en/articles/12111783-create-and-edit-files-with-claude" target="_blank" rel="noreferrer">Claudeの公式ヘルプ ↗</a></p>
+<p id="nameTip">名前は「NANBO用」などにして、共有範囲は自分だけにします。</p>
 <div class="bar"><a id="chat" target="_blank" rel="noreferrer"></a><a id="help" target="_blank" rel="noreferrer">公式の設定手順 ↗</a></div>
 </div>
 <figure><figcaption id="caption"></figcaption>
 <b id="slot"></b>
-<div>ここに手順1の指示を貼り付けます</div>
+<div id="example">ここに手順1の指示を貼り付けます</div>
 <small id="hint"></small>
 </figure></div></section>
 <section id="send"><h2><b>3</b>画像を送り、CSVを受け取る</h2>
-<p>作成したAIで新しいチャットを開き、レシートや銀行・カード明細の画像、PDFを添付して送信します。添付内容はAI提供元に渡るため、氏名・カード番号・口座番号などは事前に隠してください。</p>
+<p><span id="startChat">作成したプロジェクト内で新しいチャットを開き、</span>レシートや銀行・カード明細の画像、PDFを添付して送信します。添付内容はAI提供元に渡るため、氏名・カード番号・口座番号などは事前に隠してください。</p>
 <p>AIが支払口座を判断できない場合は「このレシートは現金払いです」などと補足します。回答の件数・金額・除外された明細を原本と照合し、<strong style="font-size:inherit;letter-spacing:0">nanbo-import.csv</strong> を保存します。</p>
 <p>CSVが文章で返ってきたら、CSVの部分だけをコピーしてページ下の「CSVを確認・修正する」に貼り付けます。「一覧に追加」を押し、必要な行を「出力する」に変更して「CSVを保存」を押します。</p></section>
 <section><h2><b>4</b>iPhoneのNANBOで取り込む</h2>
@@ -204,17 +207,26 @@ ${header}
 出力前に全行の列数・金額を再検査。CSVの外に収支別の件数・合計、除外と要確認の出典・理由を簡潔に示す。確定行がなければファイルを作らず不足事項を尋ねる。`
 $('provider').onchange=()=>{
  const i=$('provider').selectedIndex
- $('chat').href=['https://chatgpt.com/gpts','https://claude.ai/projects','https://gemini.google.com/gems/view'][$('provider').selectedIndex]
- $('help').href=['https://help.openai.com/en/articles/8554397-creating-and-editing-gpts','https://support.claude.com/en/articles/9519177-how-can-i-create-and-manage-projects','https://support.google.com/gemini/answer/15146780?hl=ja'][i]
+ const gemini=i===2
+ $('claudeFiles').hidden=i!==1
+ $('skill').hidden=!gemini
+ $('copy').hidden=gemini
+ $('copied').textContent=''
+ $('intro').textContent=gemini?'パソコンでNANBO用のスキルファイルを保存します。明細は含まれません。':'使うサービスを選んで、NANBO用の指示をコピーします。'
+ $('nameTip').textContent=gemini?'スキルが表示されない場合は「登録する指示を確認」の本文を明細と一緒にチャットへ貼り付けてください。':'名前は「NANBO用」などにして、共有範囲は自分だけにします。'
+ $('example').textContent=gemini?'ファイルを選択 → SKILL.md':'ここに手順1の指示を貼り付けます'
+ $('startChat').textContent=gemini?'Geminiの新しいチャットで「nanbo-import でCSVを作成」と入力し、':'作成したプロジェクト内で新しいチャットを開き、'
+ $('chat').href=['https://chatgpt.com/','https://claude.ai/projects','https://gemini.google.com/'][$('provider').selectedIndex]
+ $('help').href=['https://help.openai.com/en/articles/10169521-projects-in-chatgpt','https://support.claude.com/en/articles/9519177-how-can-i-create-and-manage-projects','https://support.google.com/gemini/answer/17094296?hl=ja&co=GENIE.Platform%3DDesktop'][i]
  $('caption').textContent=$('provider').value+' の設定イメージ'
- $('slot').textContent=['GPTの指示','プロジェクトの指示','Gemのカスタム指示'][i]
- $('hint').textContent=['コードインタープリターとデータ分析をオン → 保存','指示を保存 → プロジェクト内でチャット','保存 → 作成したGemでチャット'][i]
+ $('slot').textContent=['プロジェクト設定 → 指示','プロジェクトの指示','スキルのアップロード'][i]
+ $('hint').textContent=['保存 → プロジェクト内でチャット','指示を保存 → プロジェクト内でチャット','アップロード → 内容を確認 → 作成'][i]
  $('guide').textContent=[
-  'GPTを作成し「指示」に貼り付け、コードインタープリターとデータ分析を有効にして保存します。',
-  'プロジェクトを作成し、プロジェクトの指示に貼り付けて保存します。次回からはその中で新しいチャットを開きます。',
-  '新しいGemを作成し、カスタム指示に貼り付けて保存します。次回からはそのGemを開きます。'
+  'サイドバーの「プロジェクト」で「＋」を押して新規作成します。プロジェクト右上の「…」→「プロジェクト設定」を開き、「指示」に貼り付けて保存します。',
+  '「プロジェクト」で新規作成し、「プロジェクトの指示」に貼り付けて保存します。',
+  'Geminiのサイドバーで「カスタマイズ」→「スキル」を開きます。「作成」からアップロードを選び、手順1の SKILL.md を指定します。内容を確認し「作成」を押します。'
  ][i]
- $('chat').textContent=['GPT','Claudeのプロジェクト','Gem'][i]+'を開く ↗'
+ $('chat').textContent=['ChatGPT','Claudeのプロジェクト','Gemini'][i]+'を開く ↗'
 }
 $('provider').onchange()
 $('copy').onclick=async()=>{
