@@ -478,3 +478,6 @@ moneyplanner/
 | 招待QR         | expo-camera（読み取り）/ qrcode-generator（生成）   | ~58.0.15 / ^2.0.4          |
 | 日付入力       | @react-native-community/datetimepicker              | 9.2.1                      |
 | アニメーション | react-native-reanimated                             | 4.7.1                      |
+
+## NANBO Importer
+[設計判断](docs/decisions/standalone-importer.md)。単体HTMLで稼働し、本体との接点はUTF-8の9列CSVのみ。AIへは利用者が直接添付し、結果はJSON配列で受け渡す。

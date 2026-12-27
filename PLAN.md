@@ -475,3 +475,6 @@ AI活用、外部ツール、レビュー、知見退避ルールの詳細は [d
 | 課金           | expo-iap（CSVインポート解放の非消耗型IAP）          |
 | 招待QR         | expo-camera（読み取り）+ qrcode-generator（生成）   |
 | 日付入力       | @react-native-community/datetimepicker              |
+
+## 独立ツール
+[site/importer/index.html](site/importer/index.html) はPC用。AIチャットで抽出した取引を確認し、最大500件の一覧から選択した行をCSV化する。
